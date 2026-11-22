@@ -9,6 +9,14 @@ const EBY = Object.fromEntries(EXOS.map(e => [e.id, e]));
 const HKEY = id => (EBY[id] && EBY[id].hist) || id;
 const sameEx = (a, b) => HKEY(a) === HKEY(b);
 const sharedHist = id => EXOS.some(e => e.id !== id && HKEY(e.id) === HKEY(id));
+/* Exercices à deux variantes (« A   /   (B) B ») : on note laquelle a été faite (it.alt = 0 ou 1),
+   et l'historique est suivi séparément pour chacune. Les séances d'avant ce choix (alt absent) ne comptent pour aucune. */
+function variantsOf(e){
+  const m = /^(.*?)\s+\/\s+\(B\)\s+(.*)$/.exec((e && e.nom) || ''); if (!m) return null;
+  const pr = String(e.rep || '').split(/\s+·\s+/);
+  return [{ nom:m[1].trim(), presc:(pr[0] || '').trim() || prescOf(e) }, { nom:m[2].trim(), presc:(pr[1] || pr[0] || '').trim() || prescOf(e) }];
+}
+const sameItem = (it, exId, alt) => sameEx(it.exId, exId) && (alt == null || it.alt === alt);
 const CAT_ORDER = ['Rééducation','Mobilité','Proprioception','Musculation'];
 const CAT_CLS = { 'Mobilité':'c-mob', 'Rééducation':'c-reh', 'Musculation':'c-mus', 'Proprioception':'c-pro' };
 const CAT_VAR = { 'Mobilité':'--cat-mob', 'Rééducation':'--cat-reh', 'Musculation':'--cat-mus', 'Proprioception':'--cat-pro' };
@@ -159,9 +167,9 @@ function restOf(e){
   if (r == null){ const p = PBY[e.prog]; r = p && p.cat === 'Mobilité' ? 30 : 60; }
   return r;
 }
-function lastValuesFor(exId, dateStr){
+function lastValuesFor(exId, dateStr, alt){
   const past = sessions.filter(s => s && s.done && s.date < dateStr && Array.isArray(s.items)).sort((a, b) => a.date < b.date ? 1 : -1);
-  for (const s of past){ const it = s.items.find(i => sameEx(i.exId, exId)); if (it && Array.isArray(it.sets) && it.sets.some(hasVal)) return { date:s.date, sets:it.sets }; }
+  for (const s of past){ const it = s.items.find(i => sameItem(i, exId, alt)); if (it && Array.isArray(it.sets) && it.sets.some(hasVal)) return { date:s.date, sets:it.sets }; }
   return null;
 }
 function exosFor(slots){
@@ -174,11 +182,22 @@ function exosFor(slots){
   });
   return out;
 }
-function blankItem(e, dateStr){
-  const prev = lastValuesFor(e.id, dateStr);
-  const sets = Array.from({ length: prev ? Math.max(1, prev.sets.length) : nSets(e) }, (_, i) => {
+/* Variante proposée par défaut : l'inverse de la dernière faite (le plan alterne séance A et séance B), sinon A. */
+function defaultAlt(e, dateStr){
+  const past = sessions.filter(s => s && s.date < dateStr && Array.isArray(s.items)).sort((a, b) => a.date < b.date ? 1 : -1);
+  for (const s of past){ const it = s.items.find(i => sameEx(i.exId, e.id) && (i.alt === 0 || i.alt === 1)); if (it) return 1 - it.alt; }
+  return 0;
+}
+function setsFrom(prev, n){
+  return Array.from({ length: prev ? Math.max(1, prev.sets.length) : n }, (_, i) => {
     const p = prev && prev.sets[i]; return p ? { r:p.r || '', c:p.c || '', t:p.t || '' } : { r:'', c:'', t:'' }; });
-  return { exId:e.id, sets, douleur:null, done:false, from: prev ? prev.date : null };
+}
+function blankItem(e, dateStr){
+  const v = variantsOf(e), alt = v ? defaultAlt(e, dateStr) : undefined;
+  const prev = lastValuesFor(e.id, dateStr, alt);
+  const it = { exId:e.id, sets:setsFrom(prev, v ? nSets({ rep:v[alt].presc }) : nSets(e)), douleur:null, done:false, from: prev ? prev.date : null };
+  if (v) it.alt = alt;
+  return it;
 }
 function newSession(date, slots){
   const d = iso(date);
@@ -533,9 +552,9 @@ function instrList(e){
 const numv = x => { const v = parseFloat(String(x == null ? '' : x).replace(',', '.')); return Number.isFinite(v) ? v : null; };
 const fmtN = v => String(v).replace('.', ',');
 /* Séances terminées où l'exercice a été renseigné, de la plus ancienne à la plus récente. */
-function histOf(exId, beforeDate){
+function histOf(exId, beforeDate, alt){
   return sessions.filter(x => x.done && Array.isArray(x.items) && (!beforeDate || x.date < beforeDate)).sort((a, b) => a.date < b.date ? -1 : 1)
-    .map(x => { const it = x.items.find(i => sameEx(i.exId, exId)); return it && it.sets.some(hasVal) ? { date:x.date, sets:it.sets, douleur:it.douleur } : null; }).filter(Boolean);
+    .map(x => { const it = x.items.find(i => sameItem(i, exId, alt)); return it && it.sets.some(hasVal) ? { date:x.date, sets:it.sets, douleur:it.douleur, alt:it.alt } : null; }).filter(Boolean);
 }
 /* Meilleures valeurs ; 1RM estimé par la formule d'Epley (charge × (1 + reps / 30)). */
 function bestsOf(list){
@@ -546,17 +565,19 @@ function bestsOf(list){
   return b;
 }
 function isRecord(it, e, date){
-  const prev = histOf(e.id, date); if (!prev.length) return false;
+  const v = variantsOf(e); if (v && it.alt == null) return false;
+  const prev = histOf(e.id, date, v ? it.alt : null); if (!prev.length) return false;
   const b = bestsOf(prev), cur = bestsOf([{ sets:it.sets }]);
   if (b.c) return cur.c > b.c;
   if (b.t) return cur.t > b.t;
   return b.r > 0 && cur.r > b.r;
 }
 const setTxt = x => { const out = []; if (x.r) out.push(x.r + (x.c ? ' × ' + x.c + ' kg' : ' reps')); else if (x.c) out.push(x.c + ' kg'); if (x.t) out.push(x.t + ' s'); return out.join(' · '); };
-function openExercise(e){
-  const p = PBY[e.prog] || {}, mu = musOf(e);
-  const { box } = sheet(p.label || 'Exercice', e.nom); box.classList.add('exsheet');
-  const meta = el('div','meta'); meta.append(el('span','presc', prescOf(e)));
+function openExercise(e, alt){
+  const p = PBY[e.prog] || {}, mu = musOf(e), va = variantsOf(e), one = va && alt != null ? va[alt] : null;
+  const { box } = sheet(p.label || 'Exercice', one ? one.nom : e.nom); box.classList.add('exsheet');
+  const meta = el('div','meta'); meta.append(el('span','presc', one ? one.presc : prescOf(e)));
+  if (one) meta.append(el('span', null, 'Variante ' + 'AB'[alt]));
   if (e.sem != null) meta.append(el('span', null, 'Semaine ' + e.sem));
   if (e.cible) meta.append(el('span', null, e.cible));
   if (e.url){ const a = el('a','vid'); a.href = e.url; a.target = '_blank'; a.rel = 'noopener'; a.innerHTML = svgI(ICON.play); a.append('Voir la vidéo'); meta.append(a); }
@@ -568,8 +589,8 @@ function openExercise(e){
     const l = el('div','lg-l'); list.forEach(k => l.append(el('span','chip', musLabel(k)))); g.append(l); leg.append(g); });
   box.append(leg);
   const ins = instrList(e); if (ins){ const hh = el('div','eyebrow','Consignes'); hh.style.marginTop = '22px'; box.append(hh, ins); }
-  const hist = histOf(e.id), b = bestsOf(hist);
-  const rh = el('div','eyebrow','Records'); rh.style.marginTop = '24px'; box.append(rh);
+  const hist = histOf(e.id, null, one ? alt : null), b = bestsOf(hist);
+  const rh = el('div','eyebrow', 'Records' + (one ? ' · variante ' + 'AB'[alt] : '')); rh.style.marginTop = '24px'; box.append(rh);
   const rec = el('div','recs');
   const rc = (k, v) => { const c = el('div','rec'); c.append(el('div','k', k), el('div','v', v)); rec.append(c); };
   rc('Séances', String(hist.length)); rc('Charge max', b.c ? fmtN(b.c) + ' kg' : '–'); rc('Tenue max', b.t ? fmtN(b.t) + ' s' : '–');
@@ -585,7 +606,7 @@ function openExercise(e){
   const hh = el('div','eyebrow','Historique'); hh.style.marginTop = '24px'; box.append(hh);
   if (!hist.length){ const n = el('p','vres','Pas encore de séance terminée avec cet exercice.'); n.style.marginTop = '8px'; box.append(n); }
   else { const l = el('div','exhist');
-    hist.slice().reverse().slice(0, 10).forEach(x => { const row = el('div','eh'); row.append(el('div','d', fmtShort(x.date)));
+    hist.slice().reverse().slice(0, 10).forEach(x => { const row = el('div','eh'); row.append(el('div','d', fmtShort(x.date) + (va && !one ? ' · ' + (x.alt === 0 || x.alt === 1 ? 'AB'[x.alt] : '?') : '')));
       const v = el('div','s'); x.sets.filter(hasVal).forEach(st => v.append(el('span', null, setTxt(st)))); row.append(v); l.append(row); });
     box.append(l); }
   const foot = el('div','sheet-foot'); const cl = el('button','btn ghost','Fermer'); cl.type = 'button'; cl.onclick = () => box.parentNode.remove(); foot.append(cl); box.append(foot);
@@ -595,14 +616,15 @@ function exBlock(it, e, idx){
   const h = el('div','ex-h'); const left = el('div','main');
   const mu = musOf(e);
   const th = el('button','thumb'); th.type = 'button'; th.innerHTML = bodyMap(mu.p, mu.s, { labels:false });
-  th.setAttribute('aria-label', 'Fiche et muscles : ' + e.nom); th.onclick = () => openExercise(e);
-  const nm = el('button','t tlink', e.nom); nm.type = 'button'; nm.onclick = () => openExercise(e); left.append(nm);
+  const va = variantsOf(e), one = va && (it.alt === 0 || it.alt === 1) ? va[it.alt] : null;
+  th.setAttribute('aria-label', 'Fiche et muscles : ' + e.nom); th.onclick = () => openExercise(e, it.alt);
+  const nm = el('button','t tlink', one ? one.nom : e.nom); nm.type = 'button'; nm.onclick = () => openExercise(e, it.alt); left.append(nm);
   const m = el('div','meta');
-  m.append(el('span','presc', prescOf(e)));
+  m.append(el('span','presc', one ? one.presc : prescOf(e)));
   if (e.sem != null) m.append(el('span', null, 'Semaine ' + e.sem));
   if (e.cible) m.append(el('span', null, e.cible));
   if (e.groupe) m.append(el('span', null, e.groupe));
-  if (e.seance && e.seance !== 'Toutes') m.append(el('span', null, 'Séance ' + e.seance));
+  if (e.seance && e.seance !== 'Toutes' && !va) m.append(el('span', null, 'Séance ' + e.seance));
   if (e.url){ const a = el('a','vid'); a.href = e.url; a.target = '_blank'; a.rel = 'noopener'; a.innerHTML = svgI(ICON.play); a.append('Vidéo'); m.append(a); }
   let carry = null;
   if (it.from){ carry = el('span','chip carry', 'repris du ' + fmtShort(it.from)); m.append(carry); }
@@ -610,6 +632,21 @@ function exBlock(it, e, idx){
   const pr = el('span','chip pr'); pr.innerHTML = svgI(ICON.star); pr.append('Record'); m.append(pr);
   const sDate = session.date; const checkPR = () => { pr.hidden = !isRecord(it, e, sDate); }; checkPR();
   left.append(m);
+  if (va){
+    // Choix de la variante réellement faite : reprend les valeurs de la dernière séance de CETTE variante.
+    const sg = el('div','seg altpick'); sg.setAttribute('role','group'); sg.setAttribute('aria-label','Variante faite');
+    va.forEach((x, k) => { const b = el('button', null, 'AB'[k] + ' · ' + x.nom); b.type = 'button'; b.setAttribute('aria-pressed', String(it.alt === k));
+      b.onclick = () => {
+        if (it.alt === k) return;
+        it.alt = k;
+        // Valeurs reprises automatiquement (it.from) ou vides : on les remplace. Valeurs saisies à la main : on les garde.
+        if (it.from || !it.sets.some(hasVal)){ const prev = lastValuesFor(e.id, sDate, k); it.sets = setsFrom(prev, nSets({ rep:x.presc })); it.from = prev ? prev.date : null; }
+        saveSessionSoon(); const y = window.scrollY; renderSess(); window.scrollTo(0, y);
+      };
+      sg.append(b); });
+    left.append(sg);
+    if (!one){ const n = el('p','vres','Choisis la variante que tu fais pour retrouver tes dernières valeurs.'); n.style.margin = '6px 0 0'; left.append(n); }
+  }
   const ins = instrList(e); if (ins) left.append(ins);
   const tick = el('button','tick'); tick.type = 'button'; tick.innerHTML = svgI(ICON.check);
   tick.setAttribute('aria-pressed', String(!!it.done)); tick.setAttribute('aria-label', 'Marquer fait : ' + e.nom); tick.title = 'Fait';
@@ -949,18 +986,20 @@ function renderHist(){
   const series = { c:{}, t:{}, r:{} };
   done.forEach(s => s.items.forEach(i => { ['c','t','r'].forEach(k => {
     const v = i.sets.map(x => parseFloat(String(x[k] || '').replace(',', '.'))).filter(Number.isFinite);
-    const key = HKEY(i.exId);
+    const key = HKEY(i.exId) + (variantsOf(EBY[i.exId]) && (i.alt === 0 || i.alt === 1) ? '#' + i.alt : '');
     if (v.length) (series[k][key] = series[k][key] || []).push({ date:s.date, v:Math.max(...v) }); }); }));
-  const avail = k => Object.keys(series[k]).filter(id => series[k][id].length >= 2 && EBY[id] && series[k][id].some(p => p.v > 0));
+  // Clé = id de l'exercice, suivie de « #0 » / « #1 » pour la variante A / B.
+  const kEx = k => EBY[k.split('#')[0]], kName = k => { const e = kEx(k), a = k.split('#')[1], va = variantsOf(e); return va && a != null ? va[+a].nom : e.nom; };
+  const avail = k => Object.keys(series[k]).filter(id => series[k][id].length >= 2 && kEx(id) && series[k][id].some(p => p.v > 0));
   if (!avail(histMetric).length) histMetric = ['c','t','r'].find(k => avail(k).length) || 'c';
-  const ids = avail(histMetric).sort((a, b) => bySeq(EBY[a].prog, EBY[b].prog) || EBY[a].nom.localeCompare(EBY[b].nom));
+  const ids = avail(histMetric).sort((a, b) => bySeq(kEx(a).prog, kEx(b).prog) || kName(a).localeCompare(kName(b)));
   if (ids.length){
     const ctl = el('div','ctl');
     const seg = el('div','seg');
     ['c','t','r'].forEach(k => { const b = el('button', null, MET[k][0]); b.type = 'button'; b.setAttribute('aria-pressed', String(k === histMetric)); b.disabled = !avail(k).length;
       if (b.disabled) b.style.opacity = '.4'; b.onclick = () => { histMetric = k; renderHist(); }; seg.append(b); });
     const sel = el('select'); sel.id = 'histEx'; sel.setAttribute('aria-label','Exercice');
-    ids.forEach(k => { const o = el('option', null, EBY[k].nom + ' · ' + (sharedHist(k) ? 'toutes séances' : (PBY[EBY[k].prog] || {}).label)); o.value = k; sel.append(o); });
+    ids.forEach(k => { const id = k.split('#')[0]; const o = el('option', null, kName(k) + ' · ' + (sharedHist(id) ? 'toutes séances' : (PBY[kEx(k).prog] || {}).label)); o.value = k; sel.append(o); });
     if (!ids.includes(histEx)) histEx = ids[0]; sel.value = histEx; sel.onchange = () => { histEx = sel.value; renderHist(); };
     ctl.append(seg, sel); c4.append(ctl);
     const pts = series[histMetric][histEx].sort((a, b) => a.date < b.date ? -1 : 1).slice(-15).map(p => ({ l:fmtShort(p.date), s:fmtShort(p.date).slice(0,5), v:p.v }));

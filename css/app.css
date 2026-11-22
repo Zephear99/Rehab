@@ -331,6 +331,9 @@ select.f:focus,input.f:focus{border-color:var(--accent);outline:none}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px;flex-wrap:wrap}
 .seg button{border:0;background:none;padding:6px 13px;border-radius:999px;cursor:pointer;font-size:12.5px;color:var(--ink-2);font-weight:500}
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+/* Choix de la variante A / B d'un exercice : les libellés sont longs, ils passent à la ligne. */
+.seg.altpick{margin-top:12px;border-radius:14px;display:flex}
+.seg.altpick button{flex:1 1 140px;border-radius:10px;text-align:left;line-height:1.3}
 .presets{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
 .presets button{min-width:58px}
 .presets .btn.pick{border-color:var(--ink);font-weight:600}
