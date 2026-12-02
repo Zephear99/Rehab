@@ -12,11 +12,18 @@ const sharedHist = id => EXOS.some(e => e.id !== id && HKEY(e.id) === HKEY(id));
 /* Exercices à deux variantes (« A   /   (B) B ») : on note laquelle a été faite (it.alt = 0 ou 1),
    et l'historique est suivi séparément pour chacune. Les séances d'avant ce choix (alt absent) ne comptent pour aucune. */
 function variantsOf(e){
+  // Variante B décrite à part dans le catalogue (`variante`) : consignes et muscles propres.
+  if (e && e.variante) return [{ nom:e.nom, presc:prescOf(e) }, { nom:e.variante.nom, presc:e.variante.rep || prescOf(e) }];
   const m = /^(.*?)\s+\/\s+\(B\)\s+(.*)$/.exec((e && e.nom) || ''); if (!m) return null;
   const pr = String(e.rep || '').split(/\s+·\s+/);
   return [{ nom:m[1].trim(), presc:(pr[0] || '').trim() || prescOf(e) }, { nom:m[2].trim(), presc:(pr[1] || pr[0] || '').trim() || prescOf(e) }];
 }
-const sameItem = (it, exId, alt) => sameEx(it.exId, exId) && (alt == null || it.alt === alt);
+/* Variante d'une ligne de séance. `variante.avant` : variante des séances d'avant le choix
+   (connue quand l'exercice n'avait qu'une forme, comme le développé haltères). */
+const altOf = it => it.alt === 0 || it.alt === 1 ? it.alt : (EBY[it.exId] && EBY[it.exId].variante || {}).avant;
+const sameItem = (it, exId, alt) => sameEx(it.exId, exId) && (alt == null || altOf(it) === alt);
+/* Ce qu'on affiche pour la variante choisie : nom, consignes et muscles de la variante B si elle est décrite. */
+const exView = (e, alt) => alt === 1 && e.variante ? Object.assign({}, e, { nom:e.variante.nom, rep:e.variante.rep || e.rep, desc:e.variante.desc || e.desc, mus:e.variante.mus || e.mus }) : e;
 const CAT_ORDER = ['Rééducation','Mobilité','Proprioception','Musculation'];
 const CAT_CLS = { 'Mobilité':'c-mob', 'Rééducation':'c-reh', 'Musculation':'c-mus', 'Proprioception':'c-pro' };
 const CAT_VAR = { 'Mobilité':'--cat-mob', 'Rééducation':'--cat-reh', 'Musculation':'--cat-mus', 'Proprioception':'--cat-pro' };
@@ -182,10 +189,12 @@ function exosFor(slots){
   });
   return out;
 }
-/* Variante proposée par défaut : l'inverse de la dernière faite (le plan alterne séance A et séance B), sinon A. */
+/* Variante proposée par défaut : l'inverse de la dernière faite (le plan alterne séance A et séance B), sinon A.
+   Pour une simple alternative (`variante.defaut` = 'dernier'), on reprend la dernière faite. */
 function defaultAlt(e, dateStr){
   const past = sessions.filter(s => s && s.date < dateStr && Array.isArray(s.items)).sort((a, b) => a.date < b.date ? 1 : -1);
-  for (const s of past){ const it = s.items.find(i => sameEx(i.exId, e.id) && (i.alt === 0 || i.alt === 1)); if (it) return 1 - it.alt; }
+  const keep = e.variante && e.variante.defaut === 'dernier';
+  for (const s of past){ const it = s.items.find(i => sameEx(i.exId, e.id) && (altOf(i) === 0 || altOf(i) === 1)); if (it) return keep ? altOf(it) : 1 - altOf(it); }
   return 0;
 }
 function setsFrom(prev, n){
@@ -554,7 +563,7 @@ const fmtN = v => String(v).replace('.', ',');
 /* Séances terminées où l'exercice a été renseigné, de la plus ancienne à la plus récente. */
 function histOf(exId, beforeDate, alt){
   return sessions.filter(x => x.done && Array.isArray(x.items) && (!beforeDate || x.date < beforeDate)).sort((a, b) => a.date < b.date ? -1 : 1)
-    .map(x => { const it = x.items.find(i => sameItem(i, exId, alt)); return it && it.sets.some(hasVal) ? { date:x.date, sets:it.sets, douleur:it.douleur, alt:it.alt } : null; }).filter(Boolean);
+    .map(x => { const it = x.items.find(i => sameItem(i, exId, alt)); return it && it.sets.some(hasVal) ? { date:x.date, sets:it.sets, douleur:it.douleur, alt:altOf(it) } : null; }).filter(Boolean);
 }
 /* Meilleures valeurs ; 1RM estimé par la formule d'Epley (charge × (1 + reps / 30)). */
 function bestsOf(list){
@@ -565,8 +574,8 @@ function bestsOf(list){
   return b;
 }
 function isRecord(it, e, date){
-  const v = variantsOf(e); if (v && it.alt == null) return false;
-  const prev = histOf(e.id, date, v ? it.alt : null); if (!prev.length) return false;
+  const v = variantsOf(e), a = altOf(it); if (v && a == null) return false;
+  const prev = histOf(e.id, date, v ? a : null); if (!prev.length) return false;
   const b = bestsOf(prev), cur = bestsOf([{ sets:it.sets }]);
   if (b.c) return cur.c > b.c;
   if (b.t) return cur.t > b.t;
@@ -574,7 +583,8 @@ function isRecord(it, e, date){
 }
 const setTxt = x => { const out = []; if (x.r) out.push(x.r + (x.c ? ' × ' + x.c + ' kg' : ' reps')); else if (x.c) out.push(x.c + ' kg'); if (x.t) out.push(x.t + ' s'); return out.join(' · '); };
 function openExercise(e, alt){
-  const p = PBY[e.prog] || {}, mu = musOf(e), va = variantsOf(e), one = va && alt != null ? va[alt] : null;
+  const va = variantsOf(e), one = va && alt != null ? va[alt] : null, ev = exView(e, alt);
+  const p = PBY[e.prog] || {}, mu = musOf(ev);
   const { box } = sheet(p.label || 'Exercice', one ? one.nom : e.nom); box.classList.add('exsheet');
   const meta = el('div','meta'); meta.append(el('span','presc', one ? one.presc : prescOf(e)));
   if (one) meta.append(el('span', null, 'Variante ' + 'AB'[alt]));
@@ -588,7 +598,7 @@ function openExercise(e, alt){
     const g = el('div'); const hh = el('div','lg-h'); hh.append(el('i', c), document.createTextNode(t)); g.append(hh);
     const l = el('div','lg-l'); list.forEach(k => l.append(el('span','chip', musLabel(k)))); g.append(l); leg.append(g); });
   box.append(leg);
-  const ins = instrList(e); if (ins){ const hh = el('div','eyebrow','Consignes'); hh.style.marginTop = '22px'; box.append(hh, ins); }
+  const ins = instrList(ev); if (ins){ const hh = el('div','eyebrow','Consignes'); hh.style.marginTop = '22px'; box.append(hh, ins); }
   const hist = histOf(e.id, null, one ? alt : null), b = bestsOf(hist);
   const rh = el('div','eyebrow', 'Records' + (one ? ' · variante ' + 'AB'[alt] : '')); rh.style.marginTop = '24px'; box.append(rh);
   const rec = el('div','recs');
@@ -614,11 +624,11 @@ function openExercise(e, alt){
 function exBlock(it, e, idx){
   const box = el('div','ex' + (it.done ? ' is-done' : ''));
   const h = el('div','ex-h'); const left = el('div','main');
-  const mu = musOf(e);
+  const va = variantsOf(e), cur = altOf(it), one = va && (cur === 0 || cur === 1) ? va[cur] : null, ev = exView(e, cur);
+  const mu = musOf(ev);
   const th = el('button','thumb'); th.type = 'button'; th.innerHTML = bodyMap(mu.p, mu.s, { labels:false });
-  const va = variantsOf(e), one = va && (it.alt === 0 || it.alt === 1) ? va[it.alt] : null;
-  th.setAttribute('aria-label', 'Fiche et muscles : ' + e.nom); th.onclick = () => openExercise(e, it.alt);
-  const nm = el('button','t tlink', one ? one.nom : e.nom); nm.type = 'button'; nm.onclick = () => openExercise(e, it.alt); left.append(nm);
+  th.setAttribute('aria-label', 'Fiche et muscles : ' + ev.nom); th.onclick = () => openExercise(e, cur);
+  const nm = el('button','t tlink', one ? one.nom : e.nom); nm.type = 'button'; nm.onclick = () => openExercise(e, cur); left.append(nm);
   const m = el('div','meta');
   m.append(el('span','presc', one ? one.presc : prescOf(e)));
   if (e.sem != null) m.append(el('span', null, 'Semaine ' + e.sem));
@@ -635,9 +645,9 @@ function exBlock(it, e, idx){
   if (va){
     // Choix de la variante réellement faite : reprend les valeurs de la dernière séance de CETTE variante.
     const sg = el('div','seg altpick'); sg.setAttribute('role','group'); sg.setAttribute('aria-label','Variante faite');
-    va.forEach((x, k) => { const b = el('button', null, 'AB'[k] + ' · ' + x.nom); b.type = 'button'; b.setAttribute('aria-pressed', String(it.alt === k));
+    va.forEach((x, k) => { const b = el('button', null, 'AB'[k] + ' · ' + x.nom); b.type = 'button'; b.setAttribute('aria-pressed', String(cur === k));
       b.onclick = () => {
-        if (it.alt === k) return;
+        if (cur === k) return;
         it.alt = k;
         // Valeurs reprises automatiquement (it.from) ou vides : on les remplace. Valeurs saisies à la main : on les garde.
         if (it.from || !it.sets.some(hasVal)){ const prev = lastValuesFor(e.id, sDate, k); it.sets = setsFrom(prev, nSets({ rep:x.presc })); it.from = prev ? prev.date : null; }
@@ -647,7 +657,7 @@ function exBlock(it, e, idx){
     left.append(sg);
     if (!one){ const n = el('p','vres','Choisis la variante que tu fais pour retrouver tes dernières valeurs.'); n.style.margin = '6px 0 0'; left.append(n); }
   }
-  const ins = instrList(e); if (ins) left.append(ins);
+  const ins = instrList(ev); if (ins) left.append(ins);
   const tick = el('button','tick'); tick.type = 'button'; tick.innerHTML = svgI(ICON.check);
   tick.setAttribute('aria-pressed', String(!!it.done)); tick.setAttribute('aria-label', 'Marquer fait : ' + e.nom); tick.title = 'Fait';
   tick.onclick = () => { it.done = !it.done; tick.setAttribute('aria-pressed', String(it.done)); box.classList.toggle('is-done', it.done); saveSessionSoon(); updateCounts();
@@ -986,7 +996,7 @@ function renderHist(){
   const series = { c:{}, t:{}, r:{} };
   done.forEach(s => s.items.forEach(i => { ['c','t','r'].forEach(k => {
     const v = i.sets.map(x => parseFloat(String(x[k] || '').replace(',', '.'))).filter(Number.isFinite);
-    const key = HKEY(i.exId) + (variantsOf(EBY[i.exId]) && (i.alt === 0 || i.alt === 1) ? '#' + i.alt : '');
+    const a = altOf(i), key = HKEY(i.exId) + (variantsOf(EBY[i.exId]) && (a === 0 || a === 1) ? '#' + a : '');
     if (v.length) (series[k][key] = series[k][key] || []).push({ date:s.date, v:Math.max(...v) }); }); }));
   // Clé = id de l'exercice, suivie de « #0 » / « #1 » pour la variante A / B.
   const kEx = k => EBY[k.split('#')[0]], kName = k => { const e = kEx(k), a = k.split('#')[1], va = variantsOf(e); return va && a != null ? va[+a].nom : e.nom; };
