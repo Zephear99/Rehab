@@ -189,12 +189,10 @@ function exosFor(slots){
   });
   return out;
 }
-/* Variante proposée par défaut : l'inverse de la dernière faite (le plan alterne séance A et séance B), sinon A.
-   Pour une simple alternative (`variante.defaut` = 'dernier'), on reprend la dernière faite. */
+/* Variante proposée par défaut : celle de la dernière séance où l'exercice a été fait, sinon A. */
 function defaultAlt(e, dateStr){
   const past = sessions.filter(s => s && s.date < dateStr && Array.isArray(s.items)).sort((a, b) => a.date < b.date ? 1 : -1);
-  const keep = e.variante && e.variante.defaut === 'dernier';
-  for (const s of past){ const it = s.items.find(i => sameEx(i.exId, e.id) && (altOf(i) === 0 || altOf(i) === 1)); if (it) return keep ? altOf(it) : 1 - altOf(it); }
+  for (const s of past){ const it = s.items.find(i => sameEx(i.exId, e.id) && (altOf(i) === 0 || altOf(i) === 1)); if (it) return altOf(it); }
   return 0;
 }
 function setsFrom(prev, n){
