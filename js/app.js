@@ -974,10 +974,44 @@ function hideTip(card){ const t = card.querySelector('.tip'); if (t) t.style.opa
 /* ================= HISTORIQUE ================= */
 let histEx = '', histMetric = 'c';
 const nSeries = s => s.items.reduce((a, i) => a + i.sets.filter(hasVal).length, 0);
+/* Séances passées commencées (au moins un exercice coché) mais jamais clôturées avec « Terminer la séance ».
+   Elles n'apparaissent ni dans l'historique ni dans les records : on les liste, et on peut toutes les clôturer d'un coup. */
+const pendingSessions = () => { const today = iso(new Date());
+  return sessions.filter(s => s && !s.done && s.date < today && Array.isArray(s.items) && s.items.some(i => i.done)).sort((a, b) => a.date < b.date ? 1 : -1); };
+function pendingCard(r){
+  const list = pendingSessions(); if (!list.length) return;
+  const c = el('div','card'); c.style.cssText = 'margin-bottom:14px;padding:14px 16px';
+  const b = el('div','banner warn'); b.innerHTML = svgI(ICON.warn);
+  b.append(el('span', null, list.length + (list.length > 1 ? ' séances commencées ne sont pas clôturées.' : ' séance commencée n’est pas clôturée.') + ' Elles ne comptent pas dans l’historique ni dans les records.'));
+  c.append(b);
+  const ul = el('div'); ul.style.cssText = 'display:grid;gap:6px;margin:12px 0';
+  list.forEach(s => {
+    const items = s.items.filter(i => EBY[i.exId]), n = items.filter(i => i.done).length;
+    const progs = sortSlots(s.slots || []).map(sl => (PBY[sl.prog] || {}).label).filter(Boolean).join(', ');
+    const row = el('button','opt'); row.type = 'button'; row.style.cssText = 'width:100%;text-align:left;background:var(--surface);font:inherit;color:inherit;margin:0';
+    const d = el('div'); d.append(el('div','t', cap1(fmtLong(parseISO(s.date)))), el('div','m', n + ' / ' + items.length + ' exercices cochés' + (progs ? ' · ' + progs : '')));
+    row.append(d); row.onclick = () => { viewDate = parseISO(s.date); go('sess'); loadSession(); };
+    ul.append(row);
+  });
+  c.append(ul);
+  const all = el('button','btn sm'); all.type = 'button'; all.innerHTML = svgI(ICON.check); all.append(list.length > 1 ? 'Clôturer les ' + list.length + ' séances' : 'Clôturer la séance');
+  all.onclick = () => {
+    if (list.length > 1 && !confirm('Clôturer ces ' + list.length + ' séances telles quelles ? Elles passeront dans l’historique et les records.')) return;
+    flushSave();
+    list.forEach(s => { s.done = true; commitSession(s); });
+    toast(list.length + ' séance' + (list.length > 1 ? 's clôturées' : ' clôturée'));
+    renderHist();
+    if (typeof ghCfg === 'function' && ghCfg()) ghPush();   // garde les autres appareils à jour sans attendre la disquette
+  };
+  c.append(all);
+  r.append(c);
+}
 function renderHist(){
   const r = $('#p-hist'); r.innerHTML = '';
   const done = sessions.filter(s => s.done).sort((a, b) => a.date < b.date ? 1 : -1);
   const ph = el('div','ph'); const t = el('div'); t.append(el('span','eyebrow', done.length + ' séance' + (done.length > 1 ? 's' : '') + ' terminée' + (done.length > 1 ? 's' : '')), el('h1', null, 'Historique')); ph.append(t); r.append(ph);
+
+  pendingCard(r);
 
   const now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1);
   const thisMonth = done.filter(s => parseISO(s.date) >= m0);
