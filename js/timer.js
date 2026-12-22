@@ -2,11 +2,14 @@
 /* ================= minuteur ================= */
 /* musicSafe : le son de fin est confié à Android (notification), qui baisse la musique un instant au lieu de l'arrêter.
    prewarn : vibration (et tic si le son est permis) à 5 s de la fin, puis à 3, 2, 1. */
-const settings = Object.assign({ autoRest:false, signal:'both', restMus:90, melody:'fanfare', prewarn:true, musicSafe:true }, lsGet('pds_settings') || {});
+const settings = Object.assign({ autoRest:false, signal:'both', restMus:'plan', melody:'fanfare', prewarn:true, musicSafe:true }, lsGet('pds_settings') || {});
 /* Écran verrouillé : 'notif' (notification, ne touche pas à la musique), 'media' (lecteur avec décompte en direct,
    met la musique en pause), 'off'. L'ancien réglage oui/non passe en 'notif' : le lecteur coupait la musique. */
 if (!['notif','media','off'].includes(settings.lockMode)) settings.lockMode = settings.lockScreen === false ? 'off' : 'notif';
 delete settings.lockScreen;
+/* Repos en musculation : on passe une fois au repos prévu par chaque exercice (avant : 1:30 pour tous). */
+if (!settings.restV2){ settings.restMus = 'plan'; settings.restV2 = true; lsSet('pds_settings', settings); }
+const restDefault = () => Number(settings.restMus) || 90;   // durée du bouton « Lancer » du minuteur
 if (settings.sound === false && !(lsGet('pds_settings') || {}).signal) settings.signal = 'none';
 delete settings.sound;
 const canVibrate = typeof navigator.vibrate === 'function';
@@ -188,7 +191,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden){ notifyRunning(); return; }
   if (T.running){ keepAwake(true); clearNotify(); paintTimer(); }
 });
-function restartTimer(){ startTimer(T.last || settings.restMus, T.label); }
+function restartTimer(){ startTimer(T.last || restDefault(), T.label); }
 function togglePause(){
   if (!T.running || isOver()) return;
   if (T.pausedLeft == null){ T.pausedLeft = timerLeft(); clearInterval(T.iv); T.iv = null; }
@@ -241,7 +244,7 @@ function paintTimer(){
       if (ctl.dataset.k !== key){
         ctl.dataset.k = key; ctl.innerHTML = '';
         const mk = (cls, txt, fn, icon) => { const b = el('button', cls); b.type = 'button'; if (icon) b.innerHTML = svgI(icon); b.append(txt); b.onclick = fn; ctl.append(b); return b; };
-        if (key === 'idle'){ mk('btn big', 'Lancer ' + fmtDur(settings.restMus), () => startTimer(settings.restMus, 'Repos ' + fmtDur(settings.restMus)), ICON.play); }
+        if (key === 'idle'){ mk('btn big', 'Lancer ' + fmtDur(restDefault()), () => startTimer(restDefault(), 'Repos ' + fmtDur(restDefault())), ICON.play); }
         else if (key === 'over'){ mk('btn big stop', 'Arrêter', stopTimer, ICON_STOP); mk('btn ghost big', 'Relancer ' + fmtDur(T.last), restartTimer); }
         else { mk('btn big stop', 'Arrêter', stopTimer, ICON_STOP); mk('btn ghost big', key === 'paused' ? 'Reprendre' : 'Pause', togglePause); }
       }
@@ -255,7 +258,7 @@ function openTimer(){
   const c = el('div','tclock'); const ring = el('div','ring'); ring.id = 'tBig'; c.append(ring); box.append(c);
   const main = el('div','tmain'); main.id = 'tMain'; box.append(main);
   const pr = el('div','presets'); pr.style.marginTop = '14px';
-  [30, 45, 60, 90, 120, 180].forEach(s => { const b = el('button','btn ghost sm' + (s === settings.restMus ? ' pick' : ''), fmtDur(s)); b.type = 'button'; b.onclick = () => startTimer(s, 'Repos ' + fmtDur(s)); pr.append(b); });
+  [30, 45, 60, 90, 120, 180].forEach(s => { const b = el('button','btn ghost sm' + (s === restDefault() ? ' pick' : ''), fmtDur(s)); b.type = 'button'; b.onclick = () => startTimer(s, 'Repos ' + fmtDur(s)); pr.append(b); });
   box.append(pr);
   const row = el('div','presets'); row.style.marginTop = '8px';
   const plus = el('button','btn ghost sm','+15 s'); plus.type = 'button'; plus.onclick = () => addTime(15);
@@ -294,8 +297,8 @@ function openTimer(){
   opts.append(segRow('Sonnerie', 'Utilisée quand « Ne jamais couper ma musique » est sur Non. Touche-en une pour l’écouter.',
     Object.entries(MELODIES).map(([k, m]) => [k, m.nom]), 'melody', () => playBeep()));
   opts.append(segRow('Préavis', 'Une vibration 5 s avant la fin, puis une petite à 3, 2 et 1 s.', [[true,'5 s avant'],[false,'Non']], 'prewarn'));
-  opts.append(segRow('Repos en musculation', 'Durée lancée par le bouton Repos des exercices de musculation.', [[60,'1:00'],[90,'1:30'],[120,'2:00']], 'restMus',
-    () => { [...pr.children].forEach(b => b.classList.toggle('pick', b.textContent === fmtDur(settings.restMus))); const m = $('#tMain'); if (m) m.dataset.k = ''; paintTimer(); if (tab === 'sess') renderSess(); }));
+  opts.append(segRow('Repos en musculation', 'Durée lancée par le bouton Repos des exercices de musculation. « Plan » : le repos prévu pour chaque exercice (45 s, 60 s, 90 s…).', [['plan','Plan'],[60,'1:00'],[90,'1:30'],[120,'2:00']], 'restMus',
+    () => { [...pr.children].forEach(b => b.classList.toggle('pick', b.textContent === fmtDur(restDefault()))); const m = $('#tMain'); if (m) m.dataset.k = ''; paintTimer(); if (tab === 'sess') renderSess(); }));
   if (canNotify || canLockScreen) opts.append(segRow('Écran verrouillé',
     'Notification : l’heure de fin du repos s’affiche quand tu quittes l’app, ta musique continue. En direct : le temps défile sur l’écran verrouillé, mais ta musique est mise en pause pendant le repos.',
     [['notif','Notification'], ...(canLockScreen ? [['media','En direct']] : []), ['off','Rien']], 'lockMode',

@@ -178,12 +178,15 @@ function nSets(e){
   return 3;
 }
 /* Temps de repos conseillé, lu dans la consigne de l'exercice puis dans celle du programme. */
+/* Repos lancé par le bouton de l'exercice. En musculation, `restMus` vaut 'plan' (le repos prévu par l'exercice)
+   ou une durée fixe choisie dans le minuteur. */
 function restOf(e){
-  if ((PBY[e.prog] || {}).cat === 'Musculation') return settings.restMus;
+  const mus = (PBY[e.prog] || {}).cat === 'Musculation';
+  if (mus && settings.restMus !== 'plan') return Number(settings.restMus) || 90;
   const pick = (txt, re) => { const m = re.exec(txt || ''); if (!m) return null; const v = Number(m[1]); return /min/.test(m[2]) ? v * 60 : v; };
   let r = pick(e.desc, /Repos\s*:\s*(\d+)(?:\s*[-–]\s*\d+)?\s*(s|min|')/i);
   if (r == null){ const p = PBY[e.prog]; (p && p.meta || []).some(t => (r = pick(t, /Repos\s*(\d+)(?:\s*[-–]\s*\d+)?\s*(s|min)/i)) != null); }
-  if (r == null){ const p = PBY[e.prog]; r = p && p.cat === 'Mobilité' ? 30 : 60; }
+  if (r == null){ const p = PBY[e.prog]; r = mus ? 90 : p && p.cat === 'Mobilité' ? 30 : 60; }
   return r;
 }
 function lastValuesFor(exId, dateStr, alt){
@@ -584,7 +587,8 @@ function instrOf(e){
   if (expl.length) rows.push(['Explication', expl.join(' ')]);
   if (vig.length) rows.push(['Vigilance', vig.join(' '), 'vig']);
   const fmtRep = x => x.replace(/(\d)s\b/g, '$1 s');
-  if ((PBY[e.prog] || {}).cat === 'Musculation') rows.push(['Repos', fmtDur(settings.restMus) + ' au minuteur' + (repos ? ' · plan : ' + fmtRep(repos) : '')]);
+  if ((PBY[e.prog] || {}).cat === 'Musculation' && settings.restMus !== 'plan') rows.push(['Repos', fmtDur(restOf(e)) + ' au minuteur' + (repos ? ' · plan : ' + fmtRep(repos) : '')]);
+  else if ((PBY[e.prog] || {}).cat === 'Musculation') rows.push(['Repos', fmtDur(restOf(e)) + ' au minuteur' + (repos ? ' (plan : ' + fmtRep(repos) + ')' : '')]);
   else if (repos) rows.push(['Repos', fmtRep(repos)]);
   if (alt) rows.push(['Alternative', cap1(alt.replace(/\.$/, ''))]);
   if (src) rows.push(['Origine', 'Adapté de « ' + src + ' »']);
