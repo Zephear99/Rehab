@@ -603,19 +603,23 @@ function histOf(exId, beforeDate, alt){
   return sessions.filter(x => x.done && Array.isArray(x.items) && (!beforeDate || x.date < beforeDate)).sort((a, b) => a.date < b.date ? -1 : 1)
     .map(x => { const it = x.items.find(i => sameItem(i, exId, alt)); return it && it.sets.some(hasVal) ? { date:x.date, sets:it.sets, douleur:it.douleur, alt:altOf(it) } : null; }).filter(Boolean);
 }
-/* Meilleures valeurs ; 1RM estimé par la formule d'Epley (charge × (1 + reps / 30)). */
-function bestsOf(list){
+/* Meilleures valeurs ; 1RM estimé par la formule d'Epley (charge × (1 + reps / 30)).
+   `inv` : la « charge » est une assistance (tractions assistées) : la meilleure est la plus FAIBLE, et le 1RM n'a pas de sens. */
+const isInv = e => !!(e && e.inverse);
+function bestsOf(list, inv){
   const b = { c:0, t:0, r:0, orm:0 };
   list.forEach(h => h.sets.forEach(x => { const c = numv(x.c), t = numv(x.t), r = numv(x.r);
-    if (c) b.c = Math.max(b.c, c); if (t) b.t = Math.max(b.t, t); if (r) b.r = Math.max(b.r, r);
-    if (c && r && r <= 30) b.orm = Math.max(b.orm, c * (1 + r / 30)); }));
+    if (c) b.c = inv ? (b.c ? Math.min(b.c, c) : c) : Math.max(b.c, c); if (t) b.t = Math.max(b.t, t); if (r) b.r = Math.max(b.r, r);
+    if (!inv && c && r && r <= 30) b.orm = Math.max(b.orm, c * (1 + r / 30)); }));
   return b;
 }
+/* Meilleure charge d'une séance : la plus lourde, ou la plus faible assistance. */
+const bestLoad = (sets, k, inv) => { const v = sets.map(x => numv(x[k])).filter(x => x > 0); return v.length ? (inv && k === 'c' ? Math.min(...v) : Math.max(...v)) : 0; };
 function isRecord(it, e, date){
   const v = variantsOf(e), a = altOf(it); if (v && a == null) return false;
   const prev = histOf(e.id, date, v ? a : null); if (!prev.length) return false;
-  const b = bestsOf(prev), cur = bestsOf([{ sets:it.sets }]);
-  if (b.c) return cur.c > b.c;
+  const inv = isInv(e), b = bestsOf(prev, inv), cur = bestsOf([{ sets:it.sets }], inv);
+  if (b.c) return inv ? cur.c > 0 && cur.c < b.c : cur.c > b.c;
   if (b.t) return cur.t > b.t;
   return b.r > 0 && cur.r > b.r;
 }
@@ -637,17 +641,17 @@ function openExercise(e, alt){
     const l = el('div','lg-l'); list.forEach(k => l.append(el('span','chip', musLabel(k)))); g.append(l); leg.append(g); });
   box.append(leg);
   const ins = instrList(ev); if (ins){ const hh = el('div','eyebrow','Consignes'); hh.style.marginTop = '22px'; box.append(hh, ins); }
-  const hist = histOf(e.id, null, one ? alt : null), b = bestsOf(hist);
+  const inv = isInv(e), hist = histOf(e.id, null, one ? alt : null), b = bestsOf(hist, inv);
   const rh = el('div','eyebrow', 'Records' + (one ? ' · variante ' + ALT_LETTERS[alt] : '')); rh.style.marginTop = '24px'; box.append(rh);
   const rec = el('div','recs');
   const rc = (k, v) => { const c = el('div','rec'); c.append(el('div','k', k), el('div','v', v)); rec.append(c); };
-  rc('Séances', String(hist.length)); rc('Charge max', b.c ? fmtN(b.c) + ' kg' : '–'); rc('Tenue max', b.t ? fmtN(b.t) + ' s' : '–');
+  rc('Séances', String(hist.length)); rc(inv ? 'Assistance min' : 'Charge max', b.c ? fmtN(b.c) + ' kg' : '–'); rc('Tenue max', b.t ? fmtN(b.t) + ' s' : '–');
   rc(b.orm ? '1RM estimé' : 'Reps max', b.orm ? fmtN(Math.round(b.orm * 10) / 10) + ' kg' : b.r ? fmtN(b.r) : '–');
   box.append(rec);
   if (hist.length >= 2){
     const k = b.c ? 'c' : b.t ? 't' : 'r', unit = { c:' kg', t:' s', r:'' }[k];
-    const card = chartCard('Progression · ' + { c:'charge', t:'tenue', r:'répétitions' }[k], 'Meilleure valeur de chaque séance.'); card.style.marginTop = '12px';
-    const pts = hist.map(hh => ({ d:hh.date, v:Math.max(0, ...hh.sets.map(x => numv(x[k]) || 0)) })).filter(x => x.v > 0).slice(-15)
+    const card = chartCard('Progression · ' + { c:inv ? 'assistance' : 'charge', t:'tenue', r:'répétitions' }[k], inv && k === 'c' ? 'Assistance la plus faible de chaque séance : plus la courbe descend, plus tu progresses.' : 'Meilleure valeur de chaque séance.'); card.style.marginTop = '12px';
+    const pts = hist.map(hh => ({ d:hh.date, v:bestLoad(hh.sets, k, inv) })).filter(x => x.v > 0).slice(-15)
       .map(x => ({ l:fmtShort(x.d), s:fmtShort(x.d).slice(0,5), v:x.v }));
     if (pts.length >= 2){ lineChart(card, pts, { unit }); box.append(card); }
   }
@@ -705,7 +709,7 @@ function exBlock(it, e, idx){
   const sets = el('div','sets');
   function buildSets(){
     sets.innerHTML = '';
-    const hd = el('div','setrow'); hd.append(el('div','sethead','#'), el('div','sethead','Reps'), el('div','sethead','Charge kg'), el('div','sethead','Tenue s'), el('div','sethead','')); sets.append(hd);
+    const hd = el('div','setrow'); hd.append(el('div','sethead','#'), el('div','sethead','Reps'), el('div','sethead', isInv(e) ? 'Assist. kg' : 'Charge kg'), el('div','sethead','Tenue s'), el('div','sethead','')); sets.append(hd);
     it.sets.forEach((s, si) => {
       const row = el('div','setrow'); row.append(el('div','lbl', String(si+1)));
       ['r','c','t'].forEach(k => {
@@ -1069,7 +1073,8 @@ function renderHist(){
   done.forEach(s => s.items.forEach(i => { ['c','t','r'].forEach(k => {
     const v = i.sets.map(x => parseFloat(String(x[k] || '').replace(',', '.'))).filter(Number.isFinite);
     const a = altOf(i), key = HKEY(i.exId) + (variantsOf(EBY[i.exId]) && a != null ? '#' + a : '');
-    if (v.length) (series[k][key] = series[k][key] || []).push({ date:s.date, v:Math.max(...v) }); }); }));
+    const pos = v.filter(x => x > 0), best = isInv(EBY[i.exId]) && k === 'c' && pos.length ? Math.min(...pos) : Math.max(...v);
+    if (v.length) (series[k][key] = series[k][key] || []).push({ date:s.date, v:best }); }); }));
   // Clé = id de l'exercice, suivie de « #0 » / « #1 » pour la variante A / B.
   const kEx = k => EBY[k.split('#')[0]], kName = k => { const e = kEx(k), a = k.split('#')[1], va = variantsOf(e); return va && a != null ? va[+a].nom : e.nom; };
   const avail = k => Object.keys(series[k]).filter(id => series[k][id].length >= 2 && kEx(id) && series[k][id].some(p => p.v > 0));
