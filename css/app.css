@@ -487,17 +487,21 @@ svg.body{display:block;width:100%;height:auto}
 .gym{position:fixed;inset:0;z-index:50;background:var(--ground);overflow:auto;display:flex;flex-direction:column;padding:env(safe-area-inset-top,0px) 0 0}
 body.gyming{overflow:hidden}
 .gym-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 16px 6px}
-.gym-dots{display:flex;gap:5px;margin-top:8px;flex-wrap:wrap}
-.gym-dots i{width:9px;height:9px;border-radius:50%;background:var(--surface-3);display:block}
-.gym-dots i.done{background:var(--ok)}
-.gym-dots i.cur{outline:2px solid var(--ink);outline-offset:1px}
-.gym-b{flex:1;padding:0 8px}
+.gym-chips{display:flex;gap:6px;overflow-x:auto;padding:4px 16px 10px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.gym-chips::-webkit-scrollbar{display:none}
+.gym-chip{flex:none;display:flex;align-items:center;gap:7px;max-width:200px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink-2);border-radius:999px;padding:7px 12px 7px 7px;font:inherit;font-size:13px;cursor:pointer}
+.gym-chip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gym-chip b{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--surface-3);font-size:12px;flex:none}
+.gym-chip.done b{background:var(--ok);color:#fff}
+.gym-chip.cur{border-color:var(--ink);color:var(--ink);font-weight:600}
+.gym-b{flex:1 0 auto;padding:0 8px}
+.gym-h,.gym-chips,.gym-f{flex:none}
 .gym-b .ex{background:var(--surface);border:1px solid var(--line);border-radius:14px}
 .gym-b .ex-h .t{font-size:19px}
 .gym-b .setrow input{font-size:19px;padding:12px 6px}
 .gym-f{position:sticky;bottom:0;display:flex;gap:8px;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));background:var(--ground);border-top:1px solid var(--line)}
 .gym-f .btn{flex:1;justify-content:center;white-space:nowrap;padding-left:10px;padding-right:10px}
-.gym-f .btn:last-child{flex:1.7}
-.gym-f .btn:first-child{flex:0 0 56px}
+.gym-f .btn:first-child,.gym-f .btn:last-child{flex:0 0 52px}
+.gym-f .btn:nth-child(3){flex:1.6}
 .gym-end{padding:40px 20px;display:grid;gap:12px;max-width:520px;margin:0 auto}
 .gym-end h2{margin:0;font-size:24px}

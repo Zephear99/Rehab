@@ -710,42 +710,64 @@ function openExercise(e, alt){
   const foot = el('div','sheet-foot'); const cl = el('button','btn ghost','Fermer'); cl.type = 'button'; cl.onclick = () => box.parentNode.remove(); foot.append(cl); box.append(foot);
 }
 /* Mode salle : un exercice à la fois en plein écran, gros boutons, pour le téléphone tenu d'une main entre deux séries.
-   Il réutilise le bloc d'exercice de la séance : saisies, variantes, records et douleur restent les mêmes. */
+   Il réutilise le bloc d'exercice de la séance : saisies, variantes, records et douleur restent les mêmes.
+   Navigation libre : barre d'exercices en haut, flèches, glissement du doigt ; « Fait » mène au prochain exercice
+   non fait. Le bouton retour d'Android ferme le mode salle au lieu de quitter l'app. */
 function openGym(start){
   const items = session.items.filter(i => EBY[i.exId]).sort((a, b) => bySeq(EBY[a.exId].prog, EBY[b.exId].prog));
   if (!items.length) return;
   let k = start != null ? start : Math.max(0, items.findIndex(i => !i.done));
   const ov = el('div','gym'); ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true');
-  const close = () => { flushSave(); ov.remove(); document.body.classList.remove('gyming'); renderSess(); };
+  let open = true;
+  const shut = () => { if (!open) return; open = false; window.removeEventListener('popstate', onPop); flushSave(); ov.remove(); document.body.classList.remove('gyming'); renderSess(); };
+  const onPop = () => shut();
+  const close = () => { if (history.state && history.state.gym) history.back(); else shut(); };   // history.back() déclenche onPop
+  const go = i => { if (i < 0 || i >= items.length || i === k) return; k = i; paint(); ov.scrollTop = 0; };
+  const nextTodo = () => { for (let d = 1; d <= items.length; d++){ const i = (k + d) % items.length; if (!items[i].done) return i; } return -1; };
   function paint(){
     ov.innerHTML = '';
-    const head = el('div','gym-h');
     const it = items[k], e = EBY[it.exId], p = PBY[e.prog] || {};
-    const t = el('div'); t.append(el('div','eyebrow', 'Exercice ' + (k + 1) + ' / ' + items.length + ' · ' + (p.label || '')));
-    const dots = el('div','gym-dots'); items.forEach((x, i) => { const d = el('i', (x.done ? 'done' : '') + (i === k ? ' cur' : '')); dots.append(d); }); t.append(dots);
+    const head = el('div','gym-h');
+    const t = el('div'); t.style.minWidth = '0'; t.append(el('div','eyebrow', 'Exercice ' + (k + 1) + ' / ' + items.length + ' · ' + (p.label || '')));
     const x = el('button','ibtn'); x.type = 'button'; x.setAttribute('aria-label','Quitter le mode salle'); x.innerHTML = svgI('<path d="M6 6l12 12M18 6L6 18"/>'); x.onclick = close;
     head.append(t, x); ov.append(head);
+    // Barre d'exercices : on choisit librement lequel faire.
+    const bar = el('div','gym-chips'); bar.setAttribute('role','tablist');
+    items.forEach((x2, i) => { const ex = exView(EBY[x2.exId], altOf(x2));
+      const c = el('button','gym-chip' + (i === k ? ' cur' : '') + (x2.done ? ' done' : '')); c.type = 'button'; c.setAttribute('role','tab'); c.setAttribute('aria-selected', String(i === k));
+      c.append(el('b', null, x2.done ? '✓' : String(i + 1)), el('span', null, ex.nom)); c.onclick = () => go(i); bar.append(c); });
+    ov.append(bar);
     const body = el('div','gym-b'); body.append(exBlock(it, e, 900 + k)); ov.append(body);
     const foot = el('div','gym-f');
-    const prev = el('button','btn ghost big'); prev.type = 'button'; prev.innerHTML = svgI(ICON.left); prev.setAttribute('aria-label','Exercice précédent'); prev.disabled = k === 0; prev.onclick = () => { k--; paint(); };
-    const rest = el('button','btn ghost big'); rest.type = 'button'; rest.innerHTML = svgI(ICON.timer); rest.append(fmtDur(restOf(e))); rest.onclick = () => startTimer(restOf(e), e.nom);
-    const next = el('button','btn big'); next.type = 'button'; next.innerHTML = svgI(ICON.check); next.append(k < items.length - 1 ? 'Fait · suivant' : 'Fait');
-    next.onclick = () => {
+    const prev = el('button','btn ghost big'); prev.type = 'button'; prev.innerHTML = svgI(ICON.left); prev.setAttribute('aria-label','Exercice précédent'); prev.disabled = k === 0; prev.onclick = () => go(k - 1);
+    const rest = el('button','btn ghost big'); rest.type = 'button'; rest.innerHTML = svgI(ICON.timer); rest.append(fmtDur(restOf(exView(e, altOf(it))))); rest.onclick = () => startTimer(restOf(e), e.nom);
+    const done = el('button','btn big'); done.type = 'button'; done.innerHTML = svgI(ICON.check); done.append(it.done ? 'Suivant à faire' : 'Fait');
+    done.onclick = () => {
       if (!it.done){ it.done = true; saveSessionSoon(); if (settings.autoRest) startTimer(restOf(e), e.nom); }
-      if (k < items.length - 1){ k++; paint(); window.scrollTo(0, 0); ov.scrollTop = 0; } else finish();
+      const n = nextTodo(); if (n < 0) finish(); else { k = n; paint(); ov.scrollTop = 0; }
     };
-    foot.append(prev, rest, next); ov.append(foot);
+    const next = el('button','btn ghost big'); next.type = 'button'; next.innerHTML = svgI(ICON.right); next.setAttribute('aria-label','Exercice suivant'); next.disabled = k === items.length - 1; next.onclick = () => go(k + 1);
+    foot.append(prev, rest, done, next); ov.append(foot);
+    const cur = bar.querySelector('.cur'); if (cur) cur.scrollIntoView({ block:'nearest', inline:'center' });
   }
   function finish(){
     ov.innerHTML = '';
     const box = el('div','gym-end');
-    box.append(el('div','eyebrow','Mode salle'), el('h2', null, 'Tous les exercices sont passés'));
-    const n = items.filter(i => i.done).length; box.append(el('p', null, n + ' / ' + items.length + ' exercices cochés. Note ton RPE et ta séance dans le bilan, puis termine-la.'));
+    box.append(el('div','eyebrow','Mode salle'), el('h2', null, 'Tous les exercices sont faits'));
+    box.append(el('p', null, 'Note ton RPE et ta séance dans le bilan, puis termine-la.'));
     const done = el('button','btn big'); done.type = 'button'; done.innerHTML = svgI(ICON.check); done.append('Terminer la séance');
     done.onclick = () => { session.done = true; flushSave(); commitSession(session); close(); if (typeof ghCfg === 'function' && ghCfg()) ghPush(); else toast('Séance enregistrée dans l’historique'); };
-    const back = el('button','btn ghost big','Revenir à la séance'); back.type = 'button'; back.onclick = close;
-    box.append(done, back); ov.append(box);
+    const back = el('button','btn ghost big','Revoir un exercice'); back.type = 'button'; back.onclick = () => paint();
+    const quit = el('button','btn ghost big','Revenir à la séance'); quit.type = 'button'; quit.onclick = close;
+    box.append(done, back, quit); ov.append(box);
   }
+  // Glisser le doigt à gauche / à droite pour changer d'exercice (pas depuis un champ de saisie).
+  let sx = null, sy = 0;
+  ov.addEventListener('touchstart', ev => { const t = ev.touches[0]; sx = ev.target.closest('input,textarea,.gym-chips') ? null : t.clientX; sy = t.clientY; }, { passive:true });
+  ov.addEventListener('touchend', ev => { if (sx == null) return; const t = ev.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy; sx = null;
+    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5 && ov.querySelector('.gym-b')) go(k + (dx < 0 ? 1 : -1)); }, { passive:true });
+  history.pushState({ gym:1 }, '');
+  window.addEventListener('popstate', onPop);
   paint();
   document.body.classList.add('gyming'); document.body.append(ov);
 }
