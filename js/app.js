@@ -180,6 +180,39 @@ function nSets(e){
 /* Temps de repos conseillé, lu dans la consigne de l'exercice puis dans celle du programme. */
 /* Repos lancé par le bouton de l'exercice. En musculation, `restMus` vaut 'plan' (le repos prévu par l'exercice)
    ou une durée fixe choisie dans le minuteur. */
+/* Suivi d'une étape de rééducation. La semaine se compte depuis la première séance terminée de l'étape :
+   rien à régler, et c'est le même calcul sur tous les appareils. Les blocs (« S4-S8 ») et la durée
+   (« Durée 10 à 14 semaines ») sont lus dans le catalogue. */
+function stageInfo(pid, dateStr){
+  const p = PBY[pid]; if (!p || p.cat !== 'Rééducation') return null;
+  const ref = dateStr || iso(new Date());
+  const first = sessions.filter(s => s && s.done && s.date <= ref && Array.isArray(s.slots) && s.slots.some(sl => sl.prog === pid)).map(s => s.date).sort()[0] || null;
+  const week = first ? Math.floor((parseISO(ref) - parseISO(first)) / (7 * 86400000)) + 1 : 1;
+  const blocs = (p.blocs || []).map(b => { const m = /S(\d+)\s*[-–]\s*S?(\d+)/.exec(b.sems || ''); return m ? Object.assign({ from:+m[1], to:+m[2] }, b) : null; }).filter(Boolean);
+  const bloc = blocs.find(b => week >= b.from && week <= b.to) || (blocs.length && week > blocs[blocs.length - 1].to ? blocs[blocs.length - 1] : null);
+  const dur = /Durée\s*(\d+)\s*à\s*(\d+)\s*semaines/i.exec((p.meta || []).join(' '));
+  return { first, week, bloc, min:dur ? +dur[1] : null, max:dur ? +dur[2] : null };
+}
+/* Prescription du bloc en cours pour les exercices marqués « voir bloc A/B/C ». */
+const blocPresc = (e, dateStr) => { if (!/voir bloc/i.test(String(e.rep || ''))) return null; const st = stageInfo(e.prog, dateStr); return st && st.bloc ? st.bloc.presc : null; };
+function stageLine(pid, dateStr){
+  const st = stageInfo(pid, dateStr); if (!st) return null;
+  const box = el('div','banner info'); box.style.cssText = 'margin:0 0 12px;align-items:flex-start'; box.innerHTML = svgI(ICON.info);
+  const t = el('div'); t.style.minWidth = '0';
+  let head = 'Semaine ' + st.week + (st.max ? ' / ' + st.max : '') + (st.first ? '' : ' (début de l’étape)');
+  if (st.bloc) head += ' · bloc ' + st.bloc.bloc + ' (' + st.bloc.sems + ') · ' + st.bloc.presc;
+  t.append(el('b', null, head));
+  // Changement de bloc depuis la dernière séance de l'étape : la charge change, on le signale.
+  const prev = sessions.filter(s => s && s.done && s.date < (dateStr || iso(new Date())) && Array.isArray(s.slots) && s.slots.some(sl => sl.prog === pid)).map(s => s.date).sort().pop();
+  const prevBloc = prev ? (stageInfo(pid, prev) || {}).bloc : null;
+  const notes = [];
+  if (st.bloc && st.bloc.obj) notes.push(st.bloc.obj + '.');
+  if (prevBloc && st.bloc && prevBloc.bloc !== st.bloc.bloc) notes.push('Nouveau bloc depuis ta dernière séance : adapte la charge.');
+  if (st.max && st.week > st.max) notes.push('Durée prévue dépassée (' + st.max + ' semaines) : fais le point avec ton kiné.');
+  else if (st.min && st.week >= st.min) notes.push('Durée minimale atteinte (' + st.min + ' semaines) : parle à ton kiné du passage à l’étape suivante.');
+  if (notes.length){ const n = el('div', null, notes.join(' ')); n.style.cssText = 'font-size:13px;margin-top:4px'; t.append(n); }
+  box.append(t); return box;
+}
 function restOf(e){
   const mus = (PBY[e.prog] || {}).cat === 'Musculation';
   if (mus && settings.restMus !== 'plan') return Number(settings.restMus) || 90;
@@ -217,7 +250,14 @@ function setsFrom(prev, n){
 function blankItem(e, dateStr){
   const v = variantsOf(e), alt = v ? defaultAlt(e, dateStr) : undefined;
   const prev = lastValuesFor(e.id, dateStr, alt);
-  const it = { exId:e.id, sets:setsFrom(prev, v ? nSets({ rep:v[alt].presc }) : nSets(e)), douleur:null, done:false, from: prev ? prev.date : null };
+  const bp = !v && blocPresc(e, dateStr);
+  let sets = setsFrom(prev, v ? nSets({ rep:v[alt].presc }) : bp ? nSets({ rep:bp }) : nSets(e));
+  // Exercice qui suit les blocs : le nombre de séries est celui du bloc en cours, valeurs reprises série par série.
+  if (bp){ const n = nSets({ rep:bp }); sets = Array.from({ length:n }, (_, i) => Object.assign({}, sets[Math.min(i, sets.length - 1)] || { r:'', c:'', t:'' }));
+    // Nouveau bloc depuis la dernière fois : on garde la charge, et les répétitions deviennent celles du bloc.
+    const reps = (/×\s*(\d+)/.exec(bp) || [])[1], was = prev && (stageInfo(e.prog, prev.date) || {}).bloc;
+    if (reps && prev && (!was || was.presc !== bp)) sets.forEach(x => { x.r = reps; }); }
+  const it = { exId:e.id, sets, douleur:null, done:false, from: prev ? prev.date : null };
   if (v) it.alt = alt;
   return it;
 }
@@ -483,6 +523,7 @@ function renderSess(){
       h.append(btn, cnt); wrap.append(h);
       const bar = el('div','bar'); bar.dataset.progBar = g.pid; bar.append(el('i')); wrap.append(bar);
       const body = el('div','card');
+      const sl = stageLine(g.pid, session.date); if (sl) body.append(sl);
       if ((p.meta && p.meta.length) || (p.blocs && p.blocs.length)) body.append(consignes(p));
       g.items.forEach(it => body.append(exBlock(it, EBY[it.exId], idx++)));
       wrap.append(body);
@@ -676,7 +717,7 @@ function exBlock(it, e, idx){
   th.setAttribute('aria-label', 'Fiche et muscles : ' + ev.nom); th.onclick = () => openExercise(e, cur);
   const nm = el('button','t tlink', one ? one.nom : e.nom); nm.type = 'button'; nm.onclick = () => openExercise(e, cur); left.append(nm);
   const m = el('div','meta');
-  m.append(el('span','presc', one ? one.presc : prescOf(e)));
+  m.append(el('span','presc', one ? one.presc : blocPresc(e, session.date) || prescOf(e)));
   if (e.sem != null) m.append(el('span', null, 'Semaine ' + e.sem));
   if (ev.cible) m.append(el('span', null, ev.cible));
   if (e.groupe) m.append(el('span', null, e.groupe));
