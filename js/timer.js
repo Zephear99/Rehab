@@ -1,6 +1,8 @@
 "use strict";
 /* ================= minuteur ================= */
-const settings = Object.assign({ autoRest:false, signal:'both', restMus:90 }, lsGet('pds_settings') || {});
+/* musicSafe : le son de fin est confié à Android (notification), qui baisse la musique un instant au lieu de l'arrêter.
+   prewarn : vibration (et tic si le son est permis) à 5 s de la fin, puis à 3, 2, 1. */
+const settings = Object.assign({ autoRest:false, signal:'both', restMus:90, melody:'fanfare', prewarn:true, musicSafe:true }, lsGet('pds_settings') || {});
 /* Écran verrouillé : 'notif' (notification, ne touche pas à la musique), 'media' (lecteur avec décompte en direct,
    met la musique en pause), 'off'. L'ancien réglage oui/non passe en 'notif' : le lecteur coupait la musique. */
 if (!['notif','media','off'].includes(settings.lockMode)) settings.lockMode = settings.lockScreen === false ? 'off' : 'notif';
@@ -9,7 +11,7 @@ if (settings.sound === false && !(lsGet('pds_settings') || {}).signal) settings.
 delete settings.sound;
 const canVibrate = typeof navigator.vibrate === 'function';
 const saveSettings = () => lsSet('pds_settings', settings);
-const T = { mode:'down', total:0, end:0, start:0, label:'', running:false, iv:null, rang:false, pausedLeft:null, last:0 };
+const T = { mode:'down', total:0, end:0, start:0, label:'', running:false, iv:null, rang:false, pausedLeft:null, last:0, tick:null };
 const AUTO_STOP = 120;   // secondes de dépassement avant arrêt automatique
 const fmtDur = s => { s = Math.max(0, Math.round(s)); return s >= 60 ? Math.floor(s/60) + ':' + String(s%60).padStart(2,'0') : s + ' s'; };
 const fmtClock = s => { const neg = s < 0; s = Math.abs(Math.round(s)); return (neg ? '+' : '') + Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
@@ -37,22 +39,43 @@ function vibrate(pattern){
   if (canVibrate) vibState = ok ? 'ok' : 'blocked';
   return ok;
 }
-function playBeep(){
-  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    [0, .22, .44].forEach(t => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
-      const t0 = audioCtx.currentTime + t; g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(.25, t0 + .02); g.gain.exponentialRampToValueAtTime(.0001, t0 + .18); o.start(t0); o.stop(t0 + .2); });
+/* Sonneries de fin, jouées par l'app : [départ (s), fréquence (Hz), durée (s), forme d'onde]. */
+const MELODIES = {
+  fanfare:{ nom:'Fanfare', notes:[[0,523,.14,'triangle'],[.15,659,.14,'triangle'],[.30,784,.14,'triangle'],[.45,1047,.45,'triangle'],[.45,784,.45,'triangle'],
+                                  [1.0,784,.12,'triangle'],[1.14,1047,1,'triangle'],[1.14,1319,1,'triangle']] },
+  arcade: { nom:'Arcade', notes:[0, .55].flatMap(o => [523,659,784,1047,1319].map((f, i) => [o + i * .08, f, .09, 'square'])).concat([[1.15,1568,.7,'square']]) },
+  gong:   { nom:'Gong', notes:[[0,196,2.6,'sine'],[0,392,1.8,'sine'],[0,588,1.2,'sine'],[1.4,196,2,'sine'],[1.4,294,1.5,'sine']] },
+  bips:   { nom:'Bips', notes:[[0,880,.18,'sine'],[.22,880,.18,'sine'],[.44,880,.18,'sine']] },
+};
+function playNotes(notes){
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.resume) audioCtx.resume();
+    notes.forEach(([t, f, d, type]) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = type; o.frequency.value = f; o.connect(g); g.connect(audioCtx.destination);
+      const peak = type === 'square' ? .07 : .25, t0 = audioCtx.currentTime + t;
+      g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(peak, t0 + .015); g.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.start(t0); o.stop(t0 + d + .02); });
   } catch(e){}
+}
+const playBeep = () => playNotes((MELODIES[settings.melody] || MELODIES.fanfare).notes);
+const soundOn = () => settings.signal === 'both' || settings.signal === 'sound';
+const vibeOn = () => settings.signal === 'both' || settings.signal === 'vibrate';
+/* Préavis : vibration plus marquée à 5 s, puis courte à 3, 2, 1. Le tic sonore n'est joué que si l'app a le droit
+   de faire du son sans couper la musique (« Ne jamais couper ma musique » sur Non). */
+function preTick(s){
+  if (document.hidden) return;
+  if (vibeOn()) vibrate(s === 5 ? [180] : [70]);
+  if (soundOn() && !settings.musicSafe) playNotes([[0, s === 1 ? 1320 : 990, .07, 'sine']]);
 }
 function flashScreen(){
   const f = el('div','tflash'); document.body.append(f); setTimeout(() => f.remove(), 1700);
 }
 function signalEnd(){
-  const snd = settings.signal === 'both' || settings.signal === 'sound', vib = settings.signal === 'both' || settings.signal === 'vibrate';
+  const snd = soundOn(), vib = vibeOn();
   // Chrome refuse de faire vibrer une page qui n'est pas à l'écran (téléphone verrouillé, autre app) :
   // dans ce cas, ou si le vibreur a été refusé, c'est une notification système qui fait vibrer.
-  const vOk = vib && vibrate([500, 200, 500, 200, 500]);
-  if (settings.signal !== 'none' && (document.hidden || (vib && !vOk))) notifyEnd();
-  if (snd) playBeep();
+  // Avec « Ne jamais couper ma musique », c'est aussi la notification qui fait le son : Android baisse
+  // la musique un instant puis la remet, alors qu'un son joué par l'app peut la mettre en pause.
+  const vOk = vib && vibrate([600, 150, 600, 150, 1200]);
+  if (settings.signal !== 'none' && (document.hidden || (vib && !vOk) || (snd && settings.musicSafe))) notifyEnd();
+  if (snd && !settings.musicSafe) playBeep();
   if (settings.signal !== 'none') flashScreen();
 }
 
@@ -152,8 +175,8 @@ async function keepAwake(on){
 function timerLeft(){ if (T.pausedLeft != null) return T.pausedLeft; return T.mode === 'down' ? (T.end - Date.now()) / 1000 : (Date.now() - T.start) / 1000; }
 const isOver = () => T.running && T.mode === 'down' && timerLeft() <= 0;
 function startTimer(sec, label){
-  if (settings.signal === 'both' || settings.signal === 'sound'){ try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume && audioCtx.resume(); } catch(e){} }
-  T.mode = 'down'; T.total = sec; T.last = sec; T.end = Date.now() + sec * 1000; T.label = label || 'Repos'; T.running = true; T.rang = false; T.pausedLeft = null;
+  if (soundOn() && !settings.musicSafe){ try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume && audioCtx.resume(); } catch(e){} }
+  T.mode = 'down'; T.total = sec; T.last = sec; T.end = Date.now() + sec * 1000; T.label = label || 'Repos'; T.running = true; T.rang = false; T.pausedLeft = null; T.tick = null;
   timerStarted();
 }
 function startChrono(){ T.mode = 'up'; T.start = Date.now(); T.label = 'Chrono'; T.running = true; T.pausedLeft = null; T.rang = false; timerStarted(); }
@@ -172,11 +195,14 @@ function togglePause(){
   else { if (T.mode === 'down') T.end = Date.now() + T.pausedLeft * 1000; else T.start = Date.now() - T.pausedLeft * 1000; T.pausedLeft = null; tickLoop(); }
   paintTimer();
 }
-function addTime(s){ if (!T.running || T.mode !== 'down') return; if (T.pausedLeft != null) T.pausedLeft += s; else { if (isOver()) T.end = Date.now(); T.end += s * 1000; } T.total += s; T.rang = false; paintTimer(); }
+function addTime(s){ if (!T.running || T.mode !== 'down') return; if (T.pausedLeft != null) T.pausedLeft += s; else { if (isOver()) T.end = Date.now(); T.end += s * 1000; } T.total += s; T.rang = false; T.tick = null; paintTimer(); }
 function tickLoop(){
   clearInterval(T.iv);
   T.iv = setInterval(() => {
     const left = timerLeft();
+    if (T.mode === 'down' && !T.rang && left > 0 && settings.prewarn && settings.signal !== 'none'){
+      const s = Math.ceil(left); if (s <= 5 && s !== 4 && s !== T.tick){ T.tick = s; preTick(s); }
+    }
     if (T.mode === 'down' && !T.rang && left <= 0){ T.rang = true; signalEnd(); }
     if (T.mode === 'down' && left <= -AUTO_STOP){ stopTimer(); return; }
     paintTimer();
@@ -250,7 +276,7 @@ function openTimer(){
   const tb = el('button','btn ghost sm','Tester le vibreur'); tb.type = 'button'; tb.onclick = () => testVib();
   const res = el('p','vres'); vt.append(tb, res); opts.append(vt);
   function testVib(){
-    const ok = vibrate([300, 120, 300]);
+    const ok = vibrate([600, 150, 600, 150, 1200]);
     res.className = 'vres ' + (ok || !canVibrate ? '' : 'bad');
     res.textContent = !canVibrate
       ? 'Safari sur iPhone ne donne pas accès au vibreur. L’app tente un retour haptique (iOS 18 et plus, mode silencieux désactivé). Si rien ne vibre, choisis « Son seul » : le flash de l’écran reste actif.'
@@ -258,6 +284,16 @@ function openTimer(){
            : 'Le vibreur est bloqué ici : le navigateur refuse de faire vibrer une page affichée à l’intérieur de claude.ai. Utilise « Son seul », ou la version installée de l’app, où le vibreur fonctionne sur Android.';
   }
   if (vibState === 'blocked'){ res.className = 'vres bad'; res.textContent = 'La dernière vibration a été refusée par le navigateur. Touche « Tester le vibreur » pour en savoir plus.'; }
+  opts.append(segRow('Ne jamais couper ma musique',
+    'Oui : à la fin du repos, c’est Android qui joue son son de notification (accepte les notifications). Spotify baisse un instant puis reprend. Non : la sonnerie choisie ci-dessous, qui peut mettre ta musique en pause.',
+    [[true,'Oui'],[false,'Non']], 'musicSafe', v => {
+      if (!v) return;
+      askNotify();
+      if (settings.lockMode === 'media'){ settings.lockMode = 'notif'; saveSettings(); bgStop(); toast('Écran verrouillé repassé en « Notification » : « En direct » coupe la musique'); close(); openTimer(); }
+    }));
+  opts.append(segRow('Sonnerie', 'Utilisée quand « Ne jamais couper ma musique » est sur Non. Touche-en une pour l’écouter.',
+    Object.entries(MELODIES).map(([k, m]) => [k, m.nom]), 'melody', () => playBeep()));
+  opts.append(segRow('Préavis', 'Une vibration 5 s avant la fin, puis une petite à 3, 2 et 1 s.', [[true,'5 s avant'],[false,'Non']], 'prewarn'));
   opts.append(segRow('Repos en musculation', 'Durée lancée par le bouton Repos des exercices de musculation.', [[60,'1:00'],[90,'1:30'],[120,'2:00']], 'restMus',
     () => { [...pr.children].forEach(b => b.classList.toggle('pick', b.textContent === fmtDur(settings.restMus))); const m = $('#tMain'); if (m) m.dataset.k = ''; paintTimer(); if (tab === 'sess') renderSess(); }));
   if (canNotify || canLockScreen) opts.append(segRow('Écran verrouillé',

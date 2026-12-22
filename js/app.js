@@ -357,6 +357,27 @@ function sessionStats(s){
   const pains = items.map(i => i.douleur).filter(v => v != null);
   return { total:items.length, done, series, maxPain: pains.length ? Math.max(...pains) : null };
 }
+/* Rappel de la douleur à 24 h : c'est l'indicateur qui règle la charge en rééducation, mais il se note dans la séance
+   de la veille. On le demande sur l'écran du jour, pour la dernière séance de rééducation terminée hier ou avant-hier. */
+function pain24Card(r){
+  const today = parseISO(iso(new Date())), daysAgo = s => Math.round((today - parseISO(s.date)) / 86400000);
+  const s = sessions.filter(x => x && x.done && x.douleur24 == null && Array.isArray(x.slots) && x.slots.some(sl => (PBY[sl.prog] || {}).cat === 'Rééducation')
+    && daysAgo(x) >= 1 && daysAgo(x) <= 2).sort((a, b) => a.date < b.date ? 1 : -1)[0];
+  if (!s) return;
+  const progs = sortSlots(s.slots).map(sl => PBY[sl.prog]).filter(p => p && p.cat === 'Rééducation').map(p => p.label).join(', ');
+  const c = el('div','card'); c.style.cssText = 'margin-bottom:14px;padding:14px 16px';
+  c.append(el('div','eyebrow','Douleur à 24 h'));
+  const q = el('p', null, 'Après ta séance ' + (daysAgo(s) === 1 ? 'd’hier' : 'd’avant-hier') + ' (' + progs + ') : quelle douleur ce matin, sur 10 ?');
+  q.style.cssText = 'margin:6px 0 10px;font-size:14px;color:var(--ink-2)'; c.append(q);
+  c.append(painScale(() => s.douleur24, v => {
+    if (v == null) return;
+    s.douleur24 = v; commitSession(s);
+    toast(v >= 4 ? 'Encore élevée : reviens au palier précédent, pas à zéro.' : 'Noté : charge bien dosée, tu peux progresser.');
+    renderSess();
+    if (typeof ghCfg === 'function' && ghCfg()) ghPush();
+  }, { big:true, label:'Douleur à 24 h' }));
+  r.append(c);
+}
 function renderSess(){
   const r = $('#p-sess'); r.innerHTML = '';
   if (!session || !loaded){
@@ -376,6 +397,8 @@ function renderSess(){
   const next = el('button','btn ghost sm'); next.type = 'button'; next.innerHTML = svgI(ICON.right); next.title = 'Jour suivant'; next.setAttribute('aria-label','Jour suivant');
   next.onclick = () => { viewDate.setDate(viewDate.getDate()+1); loadSession(); };
   nav.append(prev, tdy, next); ph.append(nav); r.append(ph);
+
+  if (isToday) pain24Card(r);
 
   // Version installée, encore vide : on propose de reprendre l'historique exporté depuis claude.ai.
   if (store.mode === 'local' && !sessions.length && !(typeof ghCfg === 'function' && ghCfg())){
@@ -487,7 +510,12 @@ function renderSess(){
     const bar = el('div','save-bar');
     const done = el('button', session.done ? 'btn ghost' : 'btn'); done.type = 'button';
     done.innerHTML = svgI(ICON.check); done.append(session.done ? 'Séance terminée · rouvrir' : 'Terminer la séance');
-    done.onclick = () => { session.done = !session.done; flushSave(); commitSession(session); renderSess(); if (session.done) toast('Séance enregistrée dans l’historique'); };
+    done.onclick = () => {
+      session.done = !session.done; flushSave(); commitSession(session); renderSess();
+      if (!session.done) return;
+      // Avec la synchro GitHub, la séance terminée part tout de suite : plus besoin de penser à la disquette.
+      if (typeof ghCfg === 'function' && ghCfg()) ghPush(); else toast('Séance enregistrée dans l’historique');
+    };
     const ss = el('span','save-state'); ss.dataset.saveState = ''; ss.textContent = isStored(session) ? 'Enregistré' : 'Pas encore modifiée';
     bar.append(done, ss); fin.append(bar); r.append(fin);
   }
