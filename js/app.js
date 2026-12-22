@@ -474,7 +474,8 @@ function renderSess(){
   adj.onclick = () => programPicker({ eyebrow:'Séance du ' + fmtShort(session.date), title:'Ajuster la journée', note:'Ne modifie que cette journée. La semaine type reste inchangée.',
     current:session.slots, okLabel:'Appliquer', onOk:slots => { session.slots = slots; syncItems(); saveSessionSoon(); renderSess(); } });
   const tm = el('button','btn ghost sm'); tm.type = 'button'; tm.innerHTML = svgI(ICON.timer); tm.append('Minuteur'); tm.onclick = () => openTimer();
-  acts.append(adj, tm);
+  const gm = el('button','btn sm'); gm.type = 'button'; gm.innerHTML = svgI(ICON.play); gm.append('Mode salle'); gm.onclick = () => openGym(); gm.disabled = !st.total;
+  acts.append(gm, adj, tm);
   hero.append(ring, right, progs, acts);
   r.append(hero);
   if (st.total){
@@ -707,6 +708,46 @@ function openExercise(e, alt){
       const v = el('div','s'); x.sets.filter(hasVal).forEach(st => v.append(el('span', null, setTxt(st)))); row.append(v); l.append(row); });
     box.append(l); }
   const foot = el('div','sheet-foot'); const cl = el('button','btn ghost','Fermer'); cl.type = 'button'; cl.onclick = () => box.parentNode.remove(); foot.append(cl); box.append(foot);
+}
+/* Mode salle : un exercice à la fois en plein écran, gros boutons, pour le téléphone tenu d'une main entre deux séries.
+   Il réutilise le bloc d'exercice de la séance : saisies, variantes, records et douleur restent les mêmes. */
+function openGym(start){
+  const items = session.items.filter(i => EBY[i.exId]).sort((a, b) => bySeq(EBY[a.exId].prog, EBY[b.exId].prog));
+  if (!items.length) return;
+  let k = start != null ? start : Math.max(0, items.findIndex(i => !i.done));
+  const ov = el('div','gym'); ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true');
+  const close = () => { flushSave(); ov.remove(); document.body.classList.remove('gyming'); renderSess(); };
+  function paint(){
+    ov.innerHTML = '';
+    const head = el('div','gym-h');
+    const it = items[k], e = EBY[it.exId], p = PBY[e.prog] || {};
+    const t = el('div'); t.append(el('div','eyebrow', 'Exercice ' + (k + 1) + ' / ' + items.length + ' · ' + (p.label || '')));
+    const dots = el('div','gym-dots'); items.forEach((x, i) => { const d = el('i', (x.done ? 'done' : '') + (i === k ? ' cur' : '')); dots.append(d); }); t.append(dots);
+    const x = el('button','ibtn'); x.type = 'button'; x.setAttribute('aria-label','Quitter le mode salle'); x.innerHTML = svgI('<path d="M6 6l12 12M18 6L6 18"/>'); x.onclick = close;
+    head.append(t, x); ov.append(head);
+    const body = el('div','gym-b'); body.append(exBlock(it, e, 900 + k)); ov.append(body);
+    const foot = el('div','gym-f');
+    const prev = el('button','btn ghost big'); prev.type = 'button'; prev.innerHTML = svgI(ICON.left); prev.setAttribute('aria-label','Exercice précédent'); prev.disabled = k === 0; prev.onclick = () => { k--; paint(); };
+    const rest = el('button','btn ghost big'); rest.type = 'button'; rest.innerHTML = svgI(ICON.timer); rest.append(fmtDur(restOf(e))); rest.onclick = () => startTimer(restOf(e), e.nom);
+    const next = el('button','btn big'); next.type = 'button'; next.innerHTML = svgI(ICON.check); next.append(k < items.length - 1 ? 'Fait · suivant' : 'Fait');
+    next.onclick = () => {
+      if (!it.done){ it.done = true; saveSessionSoon(); if (settings.autoRest) startTimer(restOf(e), e.nom); }
+      if (k < items.length - 1){ k++; paint(); window.scrollTo(0, 0); ov.scrollTop = 0; } else finish();
+    };
+    foot.append(prev, rest, next); ov.append(foot);
+  }
+  function finish(){
+    ov.innerHTML = '';
+    const box = el('div','gym-end');
+    box.append(el('div','eyebrow','Mode salle'), el('h2', null, 'Tous les exercices sont passés'));
+    const n = items.filter(i => i.done).length; box.append(el('p', null, n + ' / ' + items.length + ' exercices cochés. Note ton RPE et ta séance dans le bilan, puis termine-la.'));
+    const done = el('button','btn big'); done.type = 'button'; done.innerHTML = svgI(ICON.check); done.append('Terminer la séance');
+    done.onclick = () => { session.done = true; flushSave(); commitSession(session); close(); if (typeof ghCfg === 'function' && ghCfg()) ghPush(); else toast('Séance enregistrée dans l’historique'); };
+    const back = el('button','btn ghost big','Revenir à la séance'); back.type = 'button'; back.onclick = close;
+    box.append(done, back); ov.append(box);
+  }
+  paint();
+  document.body.classList.add('gyming'); document.body.append(ov);
 }
 function exBlock(it, e, idx){
   const box = el('div','ex' + (it.done ? ' is-done' : ''));
