@@ -111,6 +111,7 @@ function openMenu(){
   const g = el('div','stack'); g.style.marginTop = '14px';
   [['Thème', 'Clair, sombre, bleu nuit, rouge, noir rétro', () => { close(); openTheme(); }],
    ['Minuteur', 'Repos, chrono et signal sonore', () => { close(); openTimer(); }],
+   ['Diagnostic', 'Vibreur, notifications, son, synchro : ce qui marche sur cet appareil', () => { close(); openDiag(); }],
    ['Bilan pour le kiné', 'Résumé des 6 dernières semaines, à montrer ou enregistrer en PDF', () => { close(); openReport(); }],
    ['Synchronisation GitHub', (lsGet('pds_github') || {}).repo ? 'Connecté à ' + lsGet('pds_github').repo : 'Sauvegarder dans un dépôt privé et retrouver les mêmes données sur tous tes appareils', () => { close(); openGithub(); }],
    ['Sauvegarder', backupInfo() + ((lsGet('pds_github') || {}).repo ? '. Envoie sur GitHub.' : canOverwrite ? '. Remplace le fichier de sauvegarde.' : '. Ce navigateur ne peut pas remplacer un fichier : un nouveau est téléchargé.'), () => { close(); saveBackup(); }],
@@ -122,5 +123,5 @@ function openMenu(){
   box.append(g);
   const foot = el('div','sheet-foot'); const b = el('button','btn','Fermer'); b.type = 'button'; b.onclick = close; foot.append(b); box.append(foot);
 }
-$('#sbSave').onclick = () => saveBackup(); $('#mSave').onclick = () => saveBackup(); $('#sbExport').onclick = exportData; $('#sbSync').onclick = () => openGithub(); $('#sbImport').onclick = importData; $('#sbTheme').onclick = openTheme;
+$('#sbSave').onclick = () => saveBackup(); $('#mSave').onclick = () => saveBackup(); $('#sbExport').onclick = exportData; $('#sbSync').onclick = () => openGithub(); $('#sbMenu').onclick = () => openMenu(); $('#sbImport').onclick = importData; $('#sbTheme').onclick = openTheme;
 $('#mMenu').onclick = openMenu; $('#mTimer').onclick = openTimer;

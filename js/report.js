@@ -68,3 +68,44 @@ function openReport(){
 
   document.body.classList.add('reporting'); document.body.append(root); window.scrollTo(0, 0);
 }
+
+/* ================= diagnostic =================
+   Ce que ce téléphone permet vraiment : beaucoup de fonctions échouent en silence (vibreur, notifications,
+   son…). Cet écran dit ce qui marche, ce qui ne marche pas, et quoi faire. */
+async function openDiag(){
+  const { box, close } = sheet('Réglages', 'Diagnostic');
+  const list = el('div'); list.style.cssText = 'display:grid;gap:8px'; box.append(list);
+  const row = (ok, title, detail) => {
+    const r = el('div','opt'); r.style.cssText = 'margin:0;align-items:flex-start;cursor:default';
+    const mark = el('span', null, ok === true ? '✓' : ok === false ? '✗' : '–');
+    mark.style.cssText = 'font-weight:700;width:18px;flex:none;color:' + (ok === true ? 'var(--ok)' : ok === false ? 'var(--crit)' : 'var(--ink-3)');
+    const d = el('div'); d.append(el('div','t', title)); if (detail) d.append(el('div','m', detail));
+    r.append(mark, d); list.append(r);
+  };
+  let version = '–'; try { version = ((await caches.keys()).find(k => k.startsWith('sport-')) || '').replace('sport-', '') || '–'; } catch(e){}
+  const installed = matchMedia('(display-mode: standalone)').matches;
+  row(true, 'Version de l’app : ' + version, installed ? 'Application installée.' : 'Ouverte dans le navigateur : installe-la (menu ⋮ → Installer l’application) pour le vibreur et les notifications.');
+  row(navigator.onLine, 'Réseau', navigator.onLine ? 'Connecté.' : 'Hors ligne : les séances restent enregistrées sur l’appareil et partiront à la prochaine synchro.');
+  row(canVibrate ? (vibState === 'blocked' ? false : true) : false, 'Vibreur',
+    !canVibrate ? 'Ce navigateur ne donne pas accès au vibreur.' : vibState === 'blocked' ? 'La dernière vibration a été refusée par le navigateur.'
+      : 'Disponible. S’il ne vibre pas, le téléphone est sûrement en mode Silencieux : passe en mode Vibreur.');
+  const perm = canNotify ? Notification.permission : 'absent';
+  row(perm === 'granted' ? true : perm === 'default' ? null : false, 'Notifications',
+    perm === 'granted' ? 'Autorisées : fin du repos signalée même téléphone verrouillé, et son de fin sans couper la musique.'
+      : perm === 'default' ? 'Pas encore demandées : lance un minuteur, Chrome te les proposera.'
+      : perm === 'denied' ? 'Bloquées : réactive-les dans les réglages du site (cadenas) ou de l’app Android. Sans elles, pas de signal téléphone verrouillé.'
+      : 'Non disponibles sur ce navigateur.');
+  row(!!(window.AudioContext || window.webkitAudioContext), 'Son', settings.musicSafe ? 'Mode « Ne jamais couper ma musique » : le son de fin passe par une notification Android.' : 'Sonnerie « ' + (MELODIES[settings.melody] || MELODIES.fanfare).nom + ' » jouée par l’app (peut mettre la musique en pause).');
+  row('wakeLock' in navigator, 'Écran allumé pendant le repos', 'wakeLock' in navigator ? 'Disponible.' : 'Non disponible : l’écran peut s’éteindre pendant le minuteur.');
+  let persisted = null; try { persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : null; } catch(e){}
+  row(persisted, 'Stockage protégé', persisted ? 'Le navigateur ne supprimera pas tes données en cas de manque de place.' : 'Le navigateur peut effacer les données si la place manque : garde la synchro GitHub active.');
+  const gh = typeof ghCfg === 'function' ? ghCfg() : null, last = lsGet('pds_github_ok');
+  row(gh ? (last ? true : null) : false, 'Synchronisation GitHub', gh ? 'Connectée à ' + gh.repo + (last ? ' · dernière réussite ' + new Date(last).toLocaleString('fr-FR') : ' · pas encore de synchro réussie.') : 'Non configurée : tes données ne sont que sur cet appareil.');
+  if (gh){
+    const t = el('button','btn ghost sm','Tester la connexion GitHub'); t.type = 'button'; t.style.justifySelf = 'start';
+    const res = el('p','vres');
+    t.onclick = async () => { res.textContent = 'Test…'; try { const { data } = await ghRead(gh); res.className = 'vres'; res.textContent = 'OK · sauvegarde du ' + (data && data.exported ? new Date(data.exported).toLocaleString('fr-FR') : '–') + ' trouvée.'; } catch(e){ res.className = 'vres bad'; res.textContent = e.message; } };
+    list.append(t, res);
+  }
+  const foot = el('div','sheet-foot'); const b = el('button','btn','Fermer'); b.type = 'button'; b.onclick = close; foot.append(b); box.append(foot);
+}
