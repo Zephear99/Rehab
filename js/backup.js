@@ -111,6 +111,7 @@ function openMenu(){
   const g = el('div','stack'); g.style.marginTop = '14px';
   [['Thème', 'Clair, sombre, bleu nuit, rouge, noir rétro', () => { close(); openTheme(); }],
    ['Minuteur', 'Repos, chrono et signal sonore', () => { close(); openTimer(); }],
+   ['Bilan pour le kiné', 'Résumé des 6 dernières semaines, à montrer ou enregistrer en PDF', () => { close(); openReport(); }],
    ['Synchronisation GitHub', (lsGet('pds_github') || {}).repo ? 'Connecté à ' + lsGet('pds_github').repo : 'Sauvegarder dans un dépôt privé et retrouver les mêmes données sur tous tes appareils', () => { close(); openGithub(); }],
    ['Sauvegarder', backupInfo() + ((lsGet('pds_github') || {}).repo ? '. Envoie sur GitHub.' : canOverwrite ? '. Remplace le fichier de sauvegarde.' : '. Ce navigateur ne peut pas remplacer un fichier : un nouveau est téléchargé.'), () => { close(); saveBackup(); }],
    ...(canOverwrite && lsGet('pds_backupName') && !(lsGet('pds_github') || {}).repo ? [['Changer de fichier de sauvegarde', 'Choisir un autre emplacement pour les prochaines sauvegardes', () => { close(); saveBackup(true); }]] : []),

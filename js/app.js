@@ -1089,6 +1089,7 @@ function renderHist(){
   const ph = el('div','ph'); const t = el('div'); t.append(el('span','eyebrow', done.length + ' séance' + (done.length > 1 ? 's' : '') + ' terminée' + (done.length > 1 ? 's' : '')), el('h1', null, 'Historique')); ph.append(t); r.append(ph);
 
   pendingCard(r);
+  const rb = el('button','btn ghost sm'); rb.type = 'button'; rb.innerHTML = svgI(ICON.info); rb.append('Bilan pour le kiné'); rb.style.marginBottom = '14px'; rb.onclick = () => openReport(); r.append(rb);
 
   const now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1);
   const thisMonth = done.filter(s => parseISO(s.date) >= m0);
