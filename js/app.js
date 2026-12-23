@@ -771,11 +771,20 @@ function openGym(start){
     const quit = el('button','btn ghost big','Revenir à la séance'); quit.type = 'button'; quit.onclick = close;
     box.append(done, back, quit); ov.append(box);
   }
-  // Glisser le doigt à gauche / à droite pour changer d'exercice (pas depuis un champ de saisie).
-  let sx = null, sy = 0;
-  ov.addEventListener('touchstart', ev => { const t = ev.touches[0]; sx = ev.target.closest('input,textarea,.gym-chips') ? null : t.clientX; sy = t.clientY; }, { passive:true });
+  // Glisser le doigt à gauche / à droite pour changer d'exercice, depuis n'importe où sur la carte (cases comprises) :
+  // la carte suit le doigt, et un geste net de 50 px suffit. Les rangées d'onglets et de puces défilent sans changer d'exercice.
+  // Le défilement vertical reste au navigateur (touch-action: pan-y dans le CSS).
+  let sx = null, sy = 0, card = null, horiz = false;
+  ov.addEventListener('touchstart', ev => { const t = ev.touches[0];
+    if (ev.touches.length > 1 || ev.target.closest('.gym-chips,.gym-progs,.gym-f')){ sx = null; return; }
+    sx = t.clientX; sy = t.clientY; horiz = false; card = ov.querySelector('.gym-b'); }, { passive:true });
+  ov.addEventListener('touchmove', ev => { if (sx == null || !card) return; const t = ev.touches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (!horiz && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) horiz = true;
+    if (horiz){ card.style.transition = 'none'; card.style.transform = 'translateX(' + Math.round(dx * .6) + 'px)'; card.style.opacity = String(1 - Math.min(.4, Math.abs(dx) / 600)); } }, { passive:true });
   ov.addEventListener('touchend', ev => { if (sx == null) return; const t = ev.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy; sx = null;
-    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5 && ov.querySelector('.gym-b')) go(k + (dx < 0 ? 1 : -1)); }, { passive:true });
+    const step = horiz && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.2 ? (dx < 0 ? 1 : -1) : 0;
+    if (step && k + step >= 0 && k + step < items.length){ go(k + step); const nb = ov.querySelector('.gym-b'); if (nb){ nb.classList.add(step > 0 ? 'in-right' : 'in-left'); } return; }
+    if (card){ card.style.transition = 'transform .2s ease, opacity .2s ease'; card.style.transform = ''; card.style.opacity = ''; } }, { passive:true });
   history.pushState({ gym:1 }, '');
   window.addEventListener('popstate', onPop);
   paint();

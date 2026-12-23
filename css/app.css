@@ -500,7 +500,11 @@ body.gyming{overflow:hidden}
 .gym-chip b{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--surface-3);font-size:12px;flex:none}
 .gym-chip.done b{background:var(--ok);color:#fff}
 .gym-chip.cur{border-color:var(--ink);color:var(--ink);font-weight:600}
-.gym-b{flex:1 0 auto;padding:0 8px}
+.gym-b{flex:1 0 auto;padding:0 8px;touch-action:pan-y}
+.gym-b.in-right{animation:gymInR .22s ease-out}
+.gym-b.in-left{animation:gymInL .22s ease-out}
+@keyframes gymInR{from{transform:translateX(40px);opacity:.4}to{transform:none;opacity:1}}
+@keyframes gymInL{from{transform:translateX(-40px);opacity:.4}to{transform:none;opacity:1}}
 .gym-h,.gym-chips,.gym-f{flex:none}
 .gym-b .ex{background:var(--surface);border:1px solid var(--line);border-radius:14px}
 .gym-b .ex-h .t{font-size:19px}
