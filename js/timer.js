@@ -13,7 +13,8 @@ if (!settings.restV2){ settings.restMus = 'plan'; settings.restV2 = true; lsSet(
    vrai = son de notification d'Android (ne coupe jamais la musique, mais muet en mode Vibreur ou Silencieux).
    On passe une fois en multimédia : la notification restait muette téléphone en mode Vibreur. */
 if (!settings.soundV2){ settings.musicSafe = false; settings.soundV2 = true; lsSet('pds_settings', settings); }
-const restDefault = () => Number(settings.restMus) || 90;   // durée du bouton « Lancer » du minuteur
+// Durée du bouton « Lancer » du minuteur : la durée fixe choisie, sinon (réglage « Plan ») le dernier repos lancé.
+const restDefault = () => Number(settings.restMus) || settings.lastRest || 60;
 if (settings.sound === false && !(lsGet('pds_settings') || {}).signal) settings.signal = 'none';
 delete settings.sound;
 const canVibrate = typeof navigator.vibrate === 'function';
@@ -183,6 +184,7 @@ function timerLeft(){ if (T.pausedLeft != null) return T.pausedLeft; return T.mo
 const isOver = () => T.running && T.mode === 'down' && timerLeft() <= 0;
 function startTimer(sec, label){
   if (soundOn() && !settings.musicSafe){ try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume && audioCtx.resume(); } catch(e){} }
+  if (settings.lastRest !== sec){ settings.lastRest = sec; saveSettings(); }
   T.mode = 'down'; T.total = sec; T.last = sec; T.end = Date.now() + sec * 1000; T.label = label || 'Repos'; T.running = true; T.rang = false; T.pausedLeft = null; T.tick = null;
   timerStarted();
 }
