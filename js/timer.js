@@ -2,13 +2,14 @@
 /* ================= minuteur ================= */
 /* musicSafe : voir « Sortie du son » plus bas.
    prewarn : vibration (et tic si le son est permis) à 5 s de la fin, puis à 3, 2, 1. */
-const settings = Object.assign({ autoRest:false, signal:'both', restMus:'plan', melody:'fanfare', prewarn:true, musicSafe:false }, lsGet('pds_settings') || {});
+const settings = Object.assign({ autoRest:false, signal:'both', restMus:90, melody:'fanfare', prewarn:true, musicSafe:false }, lsGet('pds_settings') || {});
 /* Écran verrouillé : 'notif' (notification, ne touche pas à la musique), 'media' (lecteur avec décompte en direct,
    met la musique en pause), 'off'. L'ancien réglage oui/non passe en 'notif' : le lecteur coupait la musique. */
 if (!['notif','media','off'].includes(settings.lockMode)) settings.lockMode = settings.lockScreen === false ? 'off' : 'notif';
 delete settings.lockScreen;
-/* Repos en musculation : on passe une fois au repos prévu par chaque exercice (avant : 1:30 pour tous). */
-if (!settings.restV2){ settings.restMus = 'plan'; settings.restV2 = true; lsSet('pds_settings', settings); }
+/* Repos en musculation : 1:30 pour tous par défaut (choix de l'utilisateur, après un essai du repos selon le plan,
+   jugé trop court). Le réglage « Plan » reste proposé. On repasse une fois à 1:30 ceux qui étaient sur « Plan ». */
+if (!settings.restV3){ if (settings.restMus === 'plan') settings.restMus = 90; settings.restV3 = true; lsSet('pds_settings', settings); }
 /* Sortie du son : `musicSafe` faux = sonnerie jouée par l'app sur le volume MULTIMÉDIA (s'entend en mode Vibreur) ;
    vrai = son de notification d'Android (ne coupe jamais la musique, mais muet en mode Vibreur ou Silencieux).
    On passe une fois en multimédia : la notification restait muette téléphone en mode Vibreur. */
