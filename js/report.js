@@ -95,7 +95,7 @@ async function openDiag(){
       : perm === 'default' ? 'Pas encore demandées : lance un minuteur, Chrome te les proposera.'
       : perm === 'denied' ? 'Bloquées : réactive-les dans les réglages du site (cadenas) ou de l’app Android. Sans elles, pas de signal téléphone verrouillé.'
       : 'Non disponibles sur ce navigateur.');
-  row(!!(window.AudioContext || window.webkitAudioContext), 'Son', settings.musicSafe ? 'Mode « Ne jamais couper ma musique » : le son de fin passe par une notification Android.' : 'Sonnerie « ' + (MELODIES[settings.melody] || MELODIES.fanfare).nom + ' » jouée par l’app (peut mettre la musique en pause).');
+  row(!!(window.AudioContext || window.webkitAudioContext), 'Son', settings.musicSafe ? 'Sortie « Notification » : son de notification Android, muet en mode Vibreur.' : 'Sortie « Multimédia » : sonnerie « ' + (MELODIES[settings.melody] || MELODIES.fanfare).nom + ' » au volume multimédia, audible en mode Vibreur (monte le volume multimédia).');
   row('wakeLock' in navigator, 'Écran allumé pendant le repos', 'wakeLock' in navigator ? 'Disponible.' : 'Non disponible : l’écran peut s’éteindre pendant le minuteur.');
   let persisted = null; try { persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : null; } catch(e){}
   row(persisted, 'Stockage protégé', persisted ? 'Le navigateur ne supprimera pas tes données en cas de manque de place.' : 'Le navigateur peut effacer les données si la place manque : garde la synchro GitHub active.');

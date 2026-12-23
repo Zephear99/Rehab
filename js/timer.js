@@ -1,14 +1,18 @@
 "use strict";
 /* ================= minuteur ================= */
-/* musicSafe : le son de fin est confié à Android (notification), qui baisse la musique un instant au lieu de l'arrêter.
+/* musicSafe : voir « Sortie du son » plus bas.
    prewarn : vibration (et tic si le son est permis) à 5 s de la fin, puis à 3, 2, 1. */
-const settings = Object.assign({ autoRest:false, signal:'both', restMus:'plan', melody:'fanfare', prewarn:true, musicSafe:true }, lsGet('pds_settings') || {});
+const settings = Object.assign({ autoRest:false, signal:'both', restMus:'plan', melody:'fanfare', prewarn:true, musicSafe:false }, lsGet('pds_settings') || {});
 /* Écran verrouillé : 'notif' (notification, ne touche pas à la musique), 'media' (lecteur avec décompte en direct,
    met la musique en pause), 'off'. L'ancien réglage oui/non passe en 'notif' : le lecteur coupait la musique. */
 if (!['notif','media','off'].includes(settings.lockMode)) settings.lockMode = settings.lockScreen === false ? 'off' : 'notif';
 delete settings.lockScreen;
 /* Repos en musculation : on passe une fois au repos prévu par chaque exercice (avant : 1:30 pour tous). */
 if (!settings.restV2){ settings.restMus = 'plan'; settings.restV2 = true; lsSet('pds_settings', settings); }
+/* Sortie du son : `musicSafe` faux = sonnerie jouée par l'app sur le volume MULTIMÉDIA (s'entend en mode Vibreur) ;
+   vrai = son de notification d'Android (ne coupe jamais la musique, mais muet en mode Vibreur ou Silencieux).
+   On passe une fois en multimédia : la notification restait muette téléphone en mode Vibreur. */
+if (!settings.soundV2){ settings.musicSafe = false; settings.soundV2 = true; lsSet('pds_settings', settings); }
 const restDefault = () => Number(settings.restMus) || 90;   // durée du bouton « Lancer » du minuteur
 if (settings.sound === false && !(lsGet('pds_settings') || {}).signal) settings.signal = 'none';
 delete settings.sound;
@@ -61,7 +65,7 @@ const playBeep = () => playNotes((MELODIES[settings.melody] || MELODIES.fanfare)
 const soundOn = () => settings.signal === 'both' || settings.signal === 'sound';
 const vibeOn = () => settings.signal === 'both' || settings.signal === 'vibrate';
 /* Préavis : vibration plus marquée à 5 s, puis courte à 3, 2, 1. Le tic sonore n'est joué que si l'app a le droit
-   de faire du son sans couper la musique (« Ne jamais couper ma musique » sur Non). */
+   de jouer le son lui-même (sortie du son « Multimédia »). */
 function preTick(s){
   if (document.hidden) return;
   if (vibeOn()) vibrate(s === 5 ? [180] : [70]);
@@ -74,7 +78,7 @@ function signalEnd(){
   const snd = soundOn(), vib = vibeOn();
   // Chrome refuse de faire vibrer une page qui n'est pas à l'écran (téléphone verrouillé, autre app) :
   // dans ce cas, ou si le vibreur a été refusé, c'est une notification système qui fait vibrer.
-  // Avec « Ne jamais couper ma musique », c'est aussi la notification qui fait le son : Android baisse
+  // Avec la sortie « Notification », c'est aussi la notification qui fait le son : Android baisse
   // la musique un instant puis la remet, alors qu'un son joué par l'app peut la mettre en pause.
   const vOk = vib && vibrate([600, 150, 600, 150, 1200]);
   if (settings.signal !== 'none' && (document.hidden || (vib && !vOk) || (snd && settings.musicSafe))) notifyEnd();
@@ -287,16 +291,16 @@ function openTimer(){
            : 'Le vibreur est bloqué ici : le navigateur refuse de faire vibrer une page affichée à l’intérieur de claude.ai. Utilise « Son seul », ou la version installée de l’app, où le vibreur fonctionne sur Android.';
   }
   if (vibState === 'blocked'){ res.className = 'vres bad'; res.textContent = 'La dernière vibration a été refusée par le navigateur. Touche « Tester le vibreur » pour en savoir plus.'; }
-  opts.append(segRow('Ne jamais couper ma musique',
-    'Oui : à la fin du repos, c’est Android qui joue son son de notification (accepte les notifications). Spotify baisse un instant puis reprend. Non : la sonnerie choisie ci-dessous, qui peut mettre ta musique en pause.',
-    [[true,'Oui'],[false,'Non']], 'musicSafe', v => {
+  opts.append(segRow('Sortie du son',
+    'Multimédia : la sonnerie choisie, au volume multimédia du téléphone, elle s’entend même en mode Vibreur. Selon le téléphone, elle peut mettre Spotify en pause : teste-le. Notification : le son de notification d’Android, qui ne coupe jamais la musique, mais reste muet en mode Vibreur.',
+    [[false,'Multimédia'],[true,'Notification']], 'musicSafe', v => {
       if (!v) return;
       askNotify();
       if (settings.lockMode === 'media'){ settings.lockMode = 'notif'; saveSettings(); bgStop(); toast('Écran verrouillé repassé en « Notification » : « En direct » coupe la musique'); close(); openTimer(); }
     }));
-  opts.append(segRow('Sonnerie', 'Utilisée quand « Ne jamais couper ma musique » est sur Non. Touche-en une pour l’écouter.',
+  opts.append(segRow('Sonnerie', 'Utilisée avec la sortie « Multimédia ». Touche-en une pour l’écouter.',
     Object.entries(MELODIES).map(([k, m]) => [k, m.nom]), 'melody', () => playBeep()));
-  opts.append(segRow('Préavis', 'Une vibration 5 s avant la fin, puis une petite à 3, 2 et 1 s.', [[true,'5 s avant'],[false,'Non']], 'prewarn'));
+  opts.append(segRow('Préavis', 'Une vibration 5 s avant la fin, puis une petite à 3, 2 et 1 s, avec un tic sonore en sortie « Multimédia ».', [[true,'5 s avant'],[false,'Non']], 'prewarn'));
   opts.append(segRow('Repos en musculation', 'Durée lancée par le bouton Repos des exercices de musculation. « Plan » : le repos prévu pour chaque exercice (45 s, 60 s, 90 s…).', [['plan','Plan'],[60,'1:00'],[90,'1:30'],[120,'2:00']], 'restMus',
     () => { [...pr.children].forEach(b => b.classList.toggle('pick', b.textContent === fmtDur(restDefault()))); const m = $('#tMain'); if (m) m.dataset.k = ''; paintTimer(); if (tab === 'sess') renderSess(); }));
   if (canNotify || canLockScreen) opts.append(segRow('Écran verrouillé',
