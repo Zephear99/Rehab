@@ -727,15 +727,25 @@ function openGym(start){
   function paint(){
     ov.innerHTML = '';
     const it = items[k], e = EBY[it.exId], p = PBY[e.prog] || {};
+    // Plusieurs entraînements dans la séance : un onglet par entraînement, et la barre d'exercices ne montre que le sien.
+    const pids = [...new Set(items.map(i => EBY[i.exId].prog))], inProg = items.map((i, n) => n).filter(n => EBY[items[n].exId].prog === e.prog);
     const head = el('div','gym-h');
-    const t = el('div'); t.style.minWidth = '0'; t.append(el('div','eyebrow', 'Exercice ' + (k + 1) + ' / ' + items.length + ' · ' + (p.label || '')));
+    const t = el('div'); t.style.minWidth = '0'; t.append(el('div','eyebrow', 'Exercice ' + (inProg.indexOf(k) + 1) + ' / ' + inProg.length + ' · ' + (p.label || '')));
     const x = el('button','ibtn'); x.type = 'button'; x.setAttribute('aria-label','Quitter le mode salle'); x.innerHTML = svgI('<path d="M6 6l12 12M18 6L6 18"/>'); x.onclick = close;
     head.append(t, x); ov.append(head);
-    // Barre d'exercices : on choisit librement lequel faire.
+    if (pids.length > 1){
+      const progs = el('div','gym-progs'); progs.setAttribute('role','tablist');
+      pids.forEach(pid => { const idx = items.map((i, n) => n).filter(n => EBY[items[n].exId].prog === pid), nd = idx.filter(n => items[n].done).length;
+        const b = el('button','gym-prog' + (pid === e.prog ? ' cur' : '') + (nd === idx.length ? ' done' : '')); b.type = 'button'; b.setAttribute('role','tab'); b.setAttribute('aria-selected', String(pid === e.prog));
+        b.append(el('span', null, (PBY[pid] || {}).label || ''), el('small', null, nd + '/' + idx.length));
+        b.onclick = () => go(idx.find(n => !items[n].done) ?? idx[0]); progs.append(b); });
+      ov.append(progs);
+    }
+    // Barre d'exercices de l'entraînement en cours : on choisit librement lequel faire.
     const bar = el('div','gym-chips'); bar.setAttribute('role','tablist');
-    items.forEach((x2, i) => { const ex = exView(EBY[x2.exId], altOf(x2));
+    items.forEach((x2, i) => { if (EBY[x2.exId].prog !== e.prog) return; const ex = exView(EBY[x2.exId], altOf(x2));
       const c = el('button','gym-chip' + (i === k ? ' cur' : '') + (x2.done ? ' done' : '')); c.type = 'button'; c.setAttribute('role','tab'); c.setAttribute('aria-selected', String(i === k));
-      c.append(el('b', null, x2.done ? '✓' : String(i + 1)), el('span', null, ex.nom)); c.onclick = () => go(i); bar.append(c); });
+      c.append(el('b', null, x2.done ? '✓' : String(inProg.indexOf(i) + 1)), el('span', null, ex.nom)); c.onclick = () => go(i); bar.append(c); });
     ov.append(bar);
     const body = el('div','gym-b'); body.append(exBlock(it, e, 900 + k)); ov.append(body);
     const foot = el('div','gym-f');
@@ -748,7 +758,7 @@ function openGym(start){
     };
     const next = el('button','btn ghost big'); next.type = 'button'; next.innerHTML = svgI(ICON.right); next.setAttribute('aria-label','Exercice suivant'); next.disabled = k === items.length - 1; next.onclick = () => go(k + 1);
     foot.append(prev, rest, done, next); ov.append(foot);
-    const cur = bar.querySelector('.cur'); if (cur) cur.scrollIntoView({ block:'nearest', inline:'center' });
+    ov.querySelectorAll('.gym-prog.cur, .gym-chip.cur').forEach(n => n.scrollIntoView({ block:'nearest', inline:'center' }));
   }
   function finish(){
     ov.innerHTML = '';
