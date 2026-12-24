@@ -747,7 +747,7 @@ function openGym(start){
       const c = el('button','gym-chip' + (i === k ? ' cur' : '') + (x2.done ? ' done' : '')); c.type = 'button'; c.setAttribute('role','tab'); c.setAttribute('aria-selected', String(i === k));
       c.append(el('b', null, x2.done ? '✓' : String(inProg.indexOf(i) + 1)), el('span', null, ex.nom)); c.onclick = () => go(i); bar.append(c); });
     ov.append(bar);
-    const body = el('div','gym-b'); body.append(exBlock(it, e, 900 + k)); ov.append(body);
+    const body = el('div','gym-b'); body.append(exBlock(it, e, 900 + k, () => { const y = ov.scrollTop; paint(); ov.scrollTop = y; })); ov.append(body);
     const foot = el('div','gym-f');
     const prev = el('button','btn ghost big'); prev.type = 'button'; prev.innerHTML = svgI(ICON.left); prev.setAttribute('aria-label','Exercice précédent'); prev.disabled = k === 0; prev.onclick = () => go(k - 1);
     const rest = el('button','btn ghost big'); rest.type = 'button'; rest.innerHTML = svgI(ICON.timer); rest.append(fmtDur(restOf(exView(e, altOf(it))))); rest.onclick = () => startTimer(restOf(e), e.nom);
@@ -790,7 +790,8 @@ function openGym(start){
   paint();
   document.body.classList.add('gyming'); document.body.append(ov);
 }
-function exBlock(it, e, idx){
+/* `refresh` : comment réafficher après un changement de variante (la séance par défaut, l'écran du mode salle sinon). */
+function exBlock(it, e, idx, refresh){
   const box = el('div','ex' + (it.done ? ' is-done' : ''));
   const h = el('div','ex-h'); const left = el('div','main');
   const va = variantsOf(e), cur = altOf(it), one = va && cur != null ? va[cur] || null : null, ev = exView(e, cur);
@@ -820,7 +821,7 @@ function exBlock(it, e, idx){
         it.alt = k;
         // Valeurs reprises automatiquement (it.from) ou vides : on les remplace. Valeurs saisies à la main : on les garde.
         if (it.from || !it.sets.some(hasVal)){ const prev = lastValuesFor(e.id, sDate, k); it.sets = setsFrom(prev, nSets({ rep:x.presc })); it.from = prev ? prev.date : null; }
-        saveSessionSoon(); const y = window.scrollY; renderSess(); window.scrollTo(0, y);
+        saveSessionSoon(); if (refresh){ refresh(); return; } const y = window.scrollY; renderSess(); window.scrollTo(0, y);
       };
       sg.append(b); });
     left.append(sg);
