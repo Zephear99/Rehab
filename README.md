@@ -53,7 +53,7 @@ Pas de framework ni d'étape de compilation : du HTML, du CSS et du JavaScript c
 |---|---|
 | `index.html` | La page et la structure de l'interface |
 | `css/app.css` | Les styles et les thèmes |
-| `js/catalog.js` | **Le programme** : programmes, exercices, consignes, muscles, règles (données seulement) |
+| `js/catalog.js` | Charge le programme : la copie gardée sur l'appareil, sinon rien. **Aucun contenu ici** : le programme est dans le dépôt privé |
 | `js/app.js` | Le cœur de l'app : séance, variantes, historique, records, planning, bibliothèque, mode salle |
 | `js/timer.js` | Le minuteur : sonneries, vibrations, préavis, notifications, écran verrouillé |
 | `js/backup.js` | Sauvegarde, export, import et menu des réglages |
@@ -66,7 +66,7 @@ Pas de framework ni d'étape de compilation : du HTML, du CSS et du JavaScript c
 
 ## Modifier le programme
 
-Tout se passe dans `js/catalog.js`, qui contient un seul objet JSON (`CATALOG`).
+Le programme (exercices, règles, étapes) est un fichier **`programme.json` dans le dépôt privé de synchronisation**, pas dans ce dépôt public. L'app le récupère à chaque synchronisation et en garde une copie sur l'appareil pour le hors ligne. Pour le modifier, on édite ce fichier dans le dépôt privé ; l'app adopte la nouvelle version à l'ouverture suivante.
 
 Chaque exercice ressemble à ceci :
 
@@ -98,3 +98,7 @@ Chaque exercice ressemble à ceci :
 2. Dans `sw.js`, **augmenter `VERSION`** (par exemple de `v32` à `v33`). C'est ce qui force les téléphones à télécharger la nouvelle version.
 3. Pour **un nouveau fichier**, l'ajouter aussi à la liste `CORE` de `sw.js`. Sinon, il ne fonctionnera pas hors ligne.
 4. Envoyer sur la branche `main`. GitHub Pages republie automatiquement le site (suivre l'onglet *Actions*).
+
+## Tests
+
+`node tests/rapide.test.js` et `node tests/confidentialite.test.js` (Node 18 ou plus, Playwright avec Chromium). Ils utilisent un programme fictif (`tests/fixture-programme.json`) : aucune donnée réelle dans ce dépôt.

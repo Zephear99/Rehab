@@ -1,0 +1,333 @@
+{
+ "programs": [
+  {
+   "id": "mob-test",
+   "label": "Mobilité test",
+   "cat": "Mobilité",
+   "zone": "Test",
+   "sems": [
+    1
+   ],
+   "meta": [],
+   "blocs": []
+  },
+  {
+   "id": "reeduc-e2",
+   "label": "Étape test · charge lente",
+   "cat": "Rééducation",
+   "zone": "Test",
+   "sems": [],
+   "meta": [
+    "Durée 10 à 14 semaines  |  Repos 90 s"
+   ],
+   "blocs": [
+    {
+     "bloc": "A",
+     "sems": "S1-S3",
+     "presc": "3 × 10",
+     "obj": "Technique"
+    },
+    {
+     "bloc": "B",
+     "sems": "S4-S8",
+     "presc": "4 × 8",
+     "obj": "Montée de charge"
+    },
+    {
+     "bloc": "C",
+     "sems": "S9-S14",
+     "presc": "4 × 6",
+     "obj": "Charge lourde"
+    }
+   ]
+  },
+  {
+   "id": "musc-pec-stat",
+   "label": "Haut du corps A",
+   "cat": "Musculation",
+   "zone": "Haut",
+   "sems": [],
+   "meta": [],
+   "blocs": []
+  },
+  {
+   "id": "musc-dos-stat",
+   "label": "Haut du corps B",
+   "cat": "Musculation",
+   "zone": "Haut",
+   "sems": [],
+   "meta": [],
+   "blocs": []
+  }
+ ],
+ "exercises": [
+  {
+   "id": "x001",
+   "prog": "mob-test",
+   "sem": 1,
+   "ord": 1,
+   "nom": "Rotation d’épaules",
+   "serie": null,
+   "rep": "10",
+   "url": null,
+   "desc": null,
+   "cible": null,
+   "mus": {
+    "p": [
+     "traps"
+    ],
+    "s": []
+   }
+  },
+  {
+   "id": "x071",
+   "prog": "retire-mob-test",
+   "sem": 1,
+   "ord": 2,
+   "nom": "Exercice retiré 1",
+   "serie": null,
+   "rep": "10",
+   "url": null,
+   "desc": null,
+   "cible": null,
+   "mus": {
+    "p": [
+     "glutes"
+    ],
+    "s": []
+   }
+  },
+  {
+   "id": "x121",
+   "prog": "retire-mob-test",
+   "sem": 1,
+   "ord": 3,
+   "nom": "Exercice retiré 2",
+   "serie": null,
+   "rep": "10",
+   "url": null,
+   "desc": null,
+   "cible": null,
+   "mus": {
+    "p": [
+     "abs"
+    ],
+    "s": []
+   }
+  },
+  {
+   "id": "x214",
+   "prog": "reeduc-e2",
+   "sem": null,
+   "ord": 1,
+   "nom": "Exercice lent - tempo 3-1-3",
+   "serie": null,
+   "rep": "voir bloc A/B/C",
+   "url": null,
+   "desc": null,
+   "cible": "Test",
+   "groupe": "Thérapeutique",
+   "mus": {
+    "p": [
+     "quads"
+    ],
+    "s": []
+   }
+  },
+  {
+   "id": "x217",
+   "prog": "reeduc-e2",
+   "sem": null,
+   "ord": 2,
+   "nom": "Planche   /   (B) Rotation résistée",
+   "serie": null,
+   "rep": "3 × 40 s  ·  3 × 10",
+   "url": null,
+   "desc": null,
+   "cible": "Gainage",
+   "groupe": "Soutien (alternance A/B)",
+   "seance": "A / B",
+   "mus": {
+    "p": [
+     "obliques"
+    ],
+    "s": [
+     "abs"
+    ]
+   }
+  },
+  {
+   "id": "x229",
+   "prog": "musc-pec-stat",
+   "sem": null,
+   "ord": 1,
+   "nom": "Développé haltères",
+   "serie": null,
+   "rep": "4 × 15",
+   "url": null,
+   "desc": "Contrôlé. · Tempo : 3s descente · Repos : 60s",
+   "cible": "Pectoraux",
+   "mus": {
+    "p": [
+     "chest"
+    ],
+    "s": [
+     "triceps"
+    ]
+   },
+   "variante": {
+    "nom": "Écarté poulie",
+    "rep": "3 × 15",
+    "desc": "Bras fixes. · Tempo : 3s retour · Repos : 60s",
+    "mus": {
+     "p": [
+      "chest"
+     ],
+     "s": []
+    },
+    "avant": 0
+   }
+  },
+  {
+   "id": "x230",
+   "prog": "musc-pec-stat",
+   "sem": null,
+   "ord": 2,
+   "nom": "Pompes",
+   "serie": null,
+   "rep": "3 × 15",
+   "url": null,
+   "desc": null,
+   "cible": null,
+   "mus": {
+    "p": [
+     "chest"
+    ],
+    "s": [
+     "triceps"
+    ]
+   }
+  },
+  {
+   "id": "x231",
+   "prog": "musc-pec-stat",
+   "sem": null,
+   "ord": 3,
+   "nom": "Pompes inclinées",
+   "serie": null,
+   "rep": "3 × 15",
+   "url": null,
+   "desc": null,
+   "cible": null,
+   "mus": {
+    "p": [
+     "chest"
+    ],
+    "s": []
+   }
+  },
+  {
+   "id": "x232",
+   "prog": "musc-pec-stat",
+   "sem": null,
+   "ord": 4,
+   "nom": "Extension triceps poulie",
+   "serie": null,
+   "rep": "3 × 15",
+   "url": null,
+   "desc": null,
+   "cible": null,
+   "mus": {
+    "p": [
+     "triceps"
+    ],
+    "s": []
+   }
+  },
+  {
+   "id": "x275",
+   "prog": "musc-pec-stat",
+   "sem": null,
+   "ord": 5,
+   "nom": "Kickback triceps",
+   "serie": null,
+   "rep": "3 × 20 / côté",
+   "url": null,
+   "desc": null,
+   "cible": null,
+   "mus": {
+    "p": [
+     "triceps"
+    ],
+    "s": []
+   }
+  },
+  {
+   "id": "x241",
+   "prog": "musc-dos-stat",
+   "sem": null,
+   "ord": 1,
+   "nom": "Tirage horizontal",
+   "serie": null,
+   "rep": "4 × 15",
+   "url": null,
+   "desc": null,
+   "cible": null,
+   "mus": {
+    "p": [
+     "upperback"
+    ],
+    "s": [
+     "biceps"
+    ]
+   }
+  },
+  {
+   "id": "x245",
+   "prog": "musc-dos-stat",
+   "sem": null,
+   "ord": 2,
+   "nom": "Curl",
+   "serie": null,
+   "rep": "3 × 15",
+   "url": null,
+   "desc": null,
+   "cible": null,
+   "mus": {
+    "p": [
+     "biceps"
+    ],
+    "s": []
+   }
+  }
+ ],
+ "regles": [
+  {
+   "r": "Règle fictive",
+   "d": "Données de test."
+  }
+ ],
+ "muscles": {
+  "neck": "Cou",
+  "traps": "Trapèzes",
+  "delts_front": "Deltoïdes antérieurs",
+  "delts_rear": "Deltoïdes postérieurs",
+  "chest": "Pectoraux",
+  "biceps": "Biceps",
+  "triceps": "Triceps",
+  "forearms": "Avant-bras et poignets",
+  "abs": "Abdominaux",
+  "obliques": "Obliques",
+  "hipflex": "Fléchisseurs de hanche (psoas)",
+  "adductors": "Adducteurs",
+  "quads": "Quadriceps",
+  "tibialis": "Tibial antérieur",
+  "calves": "Mollets et chevilles",
+  "upperback": "Haut du dos (rhomboïdes)",
+  "lats": "Grands dorsaux",
+  "lowerback": "Lombaires",
+  "glutes": "Fessiers",
+  "abductors": "Moyen fessier",
+  "hamstrings": "Ischio-jambiers"
+ }
+}

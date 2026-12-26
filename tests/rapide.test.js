@@ -4,6 +4,8 @@
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..'), BASE = 'http://app.test/';
+// Programme fictif (aucune donnée de santé) : le vrai programme est dans le dépôt privé, pas dans ce dépôt public.
+const FIXTURE = fs.readFileSync(path.join(__dirname, 'fixture-programme.json'), 'utf8');
 const TYPES = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.svg':'image/svg+xml', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 
 async function open(browser, init){
@@ -17,6 +19,7 @@ async function open(browser, init){
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ status:200, body:'' }));
   const page = await ctx.newPage();
   page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
+  await page.addInitScript(`localStorage.setItem('pds_catalog', ${JSON.stringify(FIXTURE)})`);
   if (init) await page.addInitScript(init);
   await page.goto(BASE); await page.waitForTimeout(800);
   return page;
@@ -75,9 +78,9 @@ const tests = {
     await p.evaluate(`startTimer(90, 'Repos test')`); await p.reload(); await p.waitForTimeout(800);
     return p.evaluate(`[T.running && T.label === 'Repos test' && timerLeft() > 80, 'en cours ' + T.running + ', reste ' + Math.round(timerLeft()) + ' s']`);
   },
-  'C8 · plus d’étirement interdit ni de crunch dans les séances': async b => {
+  'C8 · un exercice retiré n’est plus proposé mais reste dans l’historique': async b => {
     const p = await open(b); return p.evaluate(`
-      const bad = ['x071','x072','x079','x085','x091','x092','x099','x100','x101','x076','x077','x129','x166','x121'];
+      const bad = ['x071','x121'];   // exercices marqués « retirés » dans le programme fictif
       const found = PROGS.flatMap(pr => exosFor([{ prog:pr.id, sem:null }]).concat((pr.sems || []).flatMap(w => exosFor([{ prog:pr.id, sem:w }])))).filter(e => bad.includes(e.id)).map(e => e.id);
       const kept = bad.every(id => EBY[id]);
       [!found.length && kept, 'encore proposés : ' + ([...new Set(found)].join(',') || 'aucun') + ' · gardés pour l’historique : ' + kept];`);
