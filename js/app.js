@@ -451,6 +451,12 @@ function pain24Card(r){
 }
 function renderSess(){
   const r = $('#p-sess'); r.innerHTML = '';
+  if (!PROGS.length){
+    const c = el('div','card'); c.style.marginTop = '20px'; const e = el('div','empty');
+    e.append(el('strong', null, 'Programme non chargé'), document.createTextNode('Ton programme est gardé dans ton dépôt privé. Connecte la synchronisation GitHub pour le récupérer sur cet appareil.'));
+    const b = el('button','btn'); b.type = 'button'; b.style.marginTop = '12px'; b.textContent = 'Synchronisation GitHub'; b.onclick = () => openGithub(); e.append(b);
+    c.append(e); r.append(c); return;
+  }
   if (!session || !loaded){
     const c = el('div','card'); c.style.marginTop = '20px';
     const e = el('div','empty'); e.append(el('strong', null, 'Chargement de ta séance'));

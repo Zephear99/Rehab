@@ -28,13 +28,14 @@ async function gh(cfg, path, opts){
 const repoPath = cfg => '/repos/' + cfg.repo.split('/').map(encodeURIComponent).join('/');
 
 /* Lit le fichier distant : { data, sha }, ou { data:null, sha:null } s'il n'existe pas encore. */
-async function ghRead(cfg){
+async function ghRead(cfg, file){
+  file = file || GH_FILE;
   let meta;
-  try { meta = await gh(cfg, repoPath(cfg) + '/contents/' + GH_FILE); }
+  try { meta = await gh(cfg, repoPath(cfg) + '/contents/' + file); }
   catch(e){ if (e.status === 404){ await gh(cfg, repoPath(cfg)); return { data:null, sha:null }; } throw e; }
   // Au-delà de 1 Mo, l'API ne renvoie pas le contenu avec le reste : on le demande à part.
   const b64 = meta.content && meta.encoding === 'base64' ? meta.content : (await gh(cfg, repoPath(cfg) + '/git/blobs/' + meta.sha)).content;
-  let data = null; try { data = JSON.parse(b64decode(b64)); } catch(e){ throw new GhError(-1, 'Le fichier ' + GH_FILE + ' du dépôt est illisible.'); }
+  let data = null; try { data = JSON.parse(b64decode(b64)); } catch(e){ throw new GhError(-1, 'Le fichier ' + file + ' du dépôt est illisible.'); }
   return { data, sha:meta.sha };
 }
 
@@ -76,6 +77,29 @@ window.addEventListener('focus', () => ghPull());
 function deviceName(){ const m = navigator.userAgentData ? navigator.userAgentData.mobile : /Android|iPhone|iPad/i.test(navigator.userAgent); return m ? 'le téléphone' : 'l’ordinateur'; }
 
 /* Récupère la dernière version (ouverture de l'app, retour dans l'app). Silencieux sauf en cas de changement. */
+/* Le programme (exercices, règles, étapes) est gardé dans le dépôt privé, fichier programme.json, et non plus sur le site
+   public. Premier passage : s'il n'existe pas encore, l'app y dépose le programme qu'elle connaît. Ensuite, la version
+   privée fait foi : si elle change (modifiée dans le dépôt), l'app la met en cache et se recharge une fois. */
+const GH_CATALOG = 'programme.json';
+async function syncCatalog(cfg){
+  const cachedSha = lsGet('pds_catalog_sha');
+  let meta = null;
+  try { meta = await gh(cfg, repoPath(cfg) + '/contents/' + GH_CATALOG); } catch(e){ if (e.status !== 404) throw e; }
+  if (!meta){
+    if (!CATALOG.exercises.length) return;   // rien à déposer : ni copie privée, ni catalogue intégré
+    const res = await gh(cfg, repoPath(cfg) + '/contents/' + GH_CATALOG, { method:'PUT', headers:{ 'Content-Type':'application/json' },
+      body:JSON.stringify({ message:'Programme : copie initiale depuis l’app', content:b64encode(JSON.stringify(CATALOG, null, 1)) }) });
+    lsSet('pds_catalog', CATALOG); lsSet('pds_catalog_sha', res && res.content ? res.content.sha : null);
+    return;
+  }
+  if (meta.sha === cachedSha && lsGet('pds_catalog')) return;
+  const { data } = await ghRead(cfg, GH_CATALOG);
+  if (!data || !Array.isArray(data.programs) || !Array.isArray(data.exercises) || !data.exercises.length) throw new GhError(-1, 'Le fichier ' + GH_CATALOG + ' du dépôt n’est pas un programme valide.');
+  lsSet('pds_catalog', data); lsSet('pds_catalog_sha', meta.sha);
+  if (JSON.stringify(data) !== JSON.stringify(CATALOG) && !sessionStorage.getItem('pds_cat_reload')){
+    sessionStorage.setItem('pds_cat_reload', '1'); toast('Programme mis à jour depuis ton dépôt privé'); setTimeout(() => location.reload(), 900);
+  }
+}
 async function ghPull(force, opts){
   const cfg = ghCfg(); if (!cfg || syncBusy) return;
   // Petit délai anti-rafale seulement : revenir dans l'app doit suffire à voir la dernière version.
@@ -86,6 +110,7 @@ async function ghPull(force, opts){
     syncState('Synchronisation…', 'busy');
     const { data } = await ghRead(cfg);
     const n = await mergeBackup(data, opts);
+    await syncCatalog(cfg);
     lsSet('pds_github_ok', Date.now()); syncState('Synchronisé avec GitHub', 'cloud');
     if (opts && opts.remoteWins) toast(n ? 'Cet appareil a repris la version GitHub (' + n + ' élément(s))' : 'Cet appareil était déjà identique à GitHub');
     if (n){ if (!document.querySelector('.sheet')){ if (tab === 'sess') loadSession(); else RENDER[tab](); } if (!opts || !opts.remoteWins) toast('Données mises à jour depuis GitHub'); }
