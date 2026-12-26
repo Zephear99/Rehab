@@ -53,6 +53,7 @@ Pas de framework ni d'étape de compilation : du HTML, du CSS et du JavaScript c
 |---|---|
 | `index.html` | La page et la structure de l'interface |
 | `css/app.css` | Les styles et les thèmes |
+| `js/stats.js` | **Tous les calculs du reporting** (séries faites, muscles, progression, douleur, semaines). Règles de comptage en tête du fichier |
 | `js/catalog.js` | Charge le programme : la copie gardée sur l'appareil, sinon rien. **Aucun contenu ici** : le programme est dans le dépôt privé |
 | `js/app.js` | Le cœur de l'app : séance, variantes, historique, records, planning, bibliothèque, mode salle |
 | `js/timer.js` | Le minuteur : sonneries, vibrations, préavis, notifications, écran verrouillé |
@@ -101,4 +102,4 @@ Chaque exercice ressemble à ceci :
 
 ## Tests
 
-`node tests/rapide.test.js` et `node tests/confidentialite.test.js` (Node 18 ou plus, Playwright avec Chromium). Ils utilisent un programme fictif (`tests/fixture-programme.json`) : aucune donnée réelle dans ce dépôt.
+`node tests/stats.test.js` (moteur de calcul, sans navigateur), `node tests/rapide.test.js` et `node tests/confidentialite.test.js` (Node 18 ou plus, Playwright avec Chromium). Ils utilisent un programme fictif (`tests/fixture-programme.json`) : aucune donnée réelle dans ce dépôt.

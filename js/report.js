@@ -6,8 +6,8 @@
 const REPORT_WEEKS = 6;
 function openReport(){
   flushSave();
-  const until = iso(new Date()), since = (() => { const d = new Date(); d.setDate(d.getDate() - REPORT_WEEKS * 7); return iso(d); })();
-  const inPeriod = sessions.filter(s => s && s.done && s.date >= since && s.date <= until && Array.isArray(s.items)).sort((a, b) => a.date < b.date ? -1 : 1);
+  const until = iso(new Date()), since = Stats.addDays(until, -(REPORT_WEEKS * 7 - 1));   // 6 semaines pile, aujourd'hui compris
+  const inPeriod = Stats.between(sessions, since, until).sort((a, b) => a.date < b.date ? -1 : 1);
   const rehab = inPeriod.filter(s => (s.slots || []).some(sl => (PBY[sl.prog] || {}).cat === 'Rééducation'));
   const root = el('div','report'); root.id = 'reportRoot';
   const bar = el('div','report-bar');
@@ -29,12 +29,11 @@ function openReport(){
 
   // 2. Douleur à 24 h
   h('h2', 'Douleur à 24 h (/10)');
-  const p24 = rehab.filter(s => s.douleur24 != null);
-  if (!p24.length) h('p', 'Non renseignée sur la période.');
+  const p24 = Stats.pain24(rehab);
+  if (!p24.n) h('p', 'Non renseignée sur la période.');
   else {
-    const vals = p24.map(s => s.douleur24), avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-    h('p', 'Moyenne ' + fmtN(Math.round(avg * 10) / 10) + ' · max ' + Math.max(...vals) + ' · ' + vals.filter(v => v >= 4).length + ' fois ≥ 4/10 sur ' + vals.length + ' relevés.');
-    h('p', p24.map(s => fmtD(s.date) + ' : ' + s.douleur24).join('   ·   ')).className = 'mono';
+    h('p', 'Moyenne ' + fmtN(Math.round(p24.avg * 10) / 10) + ' · max ' + p24.max + ' · ' + p24.high + ' fois ≥ 4/10 sur ' + p24.n + ' relevés.');
+    h('p', p24.points.map(x => fmtD(x.date) + ' : ' + x.v).join('   ·   ')).className = 'mono';
   }
 
   // 3. Exercices de traitement : meilleure série et douleur pendant, séance par séance

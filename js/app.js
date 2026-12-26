@@ -421,13 +421,7 @@ function programPicker({ eyebrow, title, note, current, okLabel, onOk }){
 }
 
 /* ================= SÉANCE ================= */
-function sessionStats(s){
-  const items = s.items.filter(i => EBY[i.exId]);
-  const done = items.filter(i => i.done).length;
-  const series = items.reduce((a, i) => a + doneSets(i).length, 0);
-  const pains = items.map(i => i.douleur).filter(v => v != null);
-  return { total:items.length, done, series, maxPain: pains.length ? Math.max(...pains) : null };
-}
+const sessionStats = s => Stats.session(s);   // calcul unique : js/stats.js
 /* Rappel de la douleur à 24 h : c'est l'indicateur qui règle la charge en rééducation, mais il se note dans la séance
    de la veille. On le demande sur l'écran du jour, pour la dernière séance de rééducation terminée hier ou avant-hier. */
 function pain24Card(r){
@@ -1167,7 +1161,7 @@ function hideTip(card){ const t = card.querySelector('.tip'); if (t) t.style.opa
 
 /* ================= HISTORIQUE ================= */
 let histEx = '', histMetric = 'c';
-const nSeries = s => s.items.reduce((a, i) => a + doneSets(i).length, 0);
+const nSeries = s => Stats.session(s).series;
 /* Séances passées commencées (au moins un exercice coché) mais jamais clôturées avec « Terminer la séance ».
    Elles n'apparaissent ni dans l'historique ni dans les records : on les liste, et on peut toutes les clôturer d'un coup. */
 const pendingSessions = () => { const today = iso(new Date());
@@ -1208,11 +1202,11 @@ function renderHist(){
   pendingCard(r);
   const rb = el('button','btn ghost sm'); rb.type = 'button'; rb.innerHTML = svgI(ICON.info); rb.append('Bilan pour le kiné'); rb.style.marginBottom = '14px'; rb.onclick = () => openReport(); r.append(rb);
 
-  const now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1);
-  const thisMonth = done.filter(s => parseISO(s.date) >= m0);
-  const last7 = done.filter(s => (now - parseISO(s.date)) / 86400000 <= 7);
-  const pains = last7.map(s => s.douleur24).filter(v => v != null);
-  const avgPain = pains.length ? (pains.reduce((a, b) => a + b, 0) / pains.length).toFixed(1).replace('.', ',') : '–';
+  const today = iso(new Date());
+  const thisMonth = Stats.between(sessions, today.slice(0, 8) + '01', today);
+  const last7 = Stats.lastDays(sessions, today, 7);
+  const p7 = Stats.pain24(last7);
+  const avgPain = p7.n ? p7.avg.toFixed(1).replace('.', ',') : '–';
   let streak = 0; { const set = new Set(done.map(s => s.date)); const d = new Date(); if (!set.has(iso(d))) d.setDate(d.getDate()-1); while (set.has(iso(d))){ streak++; d.setDate(d.getDate()-1); } }
   const st = el('div','stats');
   const mk = (k, v, u) => { const c = el('div','card stat'); c.append(el('div','k', k)); const vv = el('div','v', String(v)); if (u) vv.append(el('span','u', u)); c.append(vv); return c; };
@@ -1220,9 +1214,7 @@ function renderHist(){
   r.append(st);
 
   const ch = el('div','charts');
-  const wk = {};
-  done.forEach(s => { const k = s.week || isoWeek(parseISO(s.date)); (wk[k] = wk[k] || { n:0, sets:0 }); wk[k].n++; wk[k].sets += nSeries(s); });
-  const weeks = []; { const d = weekStart(new Date()); for (let i = 9; i >= 0; i--){ const dd = new Date(d); dd.setDate(dd.getDate() - i*7); const k = isoWeek(dd); weeks.push({ l:k.replace('-',' '), s:'S' + k.slice(-2), v:(wk[k] || {}).n || 0, sets:(wk[k] || {}).sets || 0 }); } }
+  const weeks = Stats.weekly(sessions, today, 10).map(w => ({ l:w.week.replace('-',' '), s:'S' + w.week.slice(-2), v:w.sessions, sets:w.series }));
   const c1 = chartCard('Séances par semaine', 'Régularité sur les 10 dernières semaines.'); done.length ? barChart(c1, weeks, { min:3, unit:' séance(s)' }) : noData(c1); ch.append(c1);
   const c2 = chartCard('Volume hebdomadaire', 'Séries renseignées par semaine.'); done.length ? barChart(c2, weeks.map(w => ({ l:w.l, s:w.s, v:w.sets })), { min:10, unit:' séries' }) : noData(c2); ch.append(c2);
 
@@ -1232,12 +1224,7 @@ function renderHist(){
 
   const c4 = chartCard('Progression par exercice', 'Valeur maximale relevée, séance après séance : c’est la charge qui progresse, pas le mouvement.');
   const MET = { c:['Charge', ' kg'], t:['Tenue', ' s'], r:['Reps', ''] };
-  const series = { c:{}, t:{}, r:{} };
-  done.forEach(s => s.items.forEach(i => { if (!i.done) return; ['c','t','r'].forEach(k => {
-    const v = i.sets.map(x => parseFloat(String(x[k] || '').replace(',', '.'))).filter(Number.isFinite);
-    const a = altOf(i), key = HKEY(i.exId) + (variantsOf(EBY[i.exId]) && a != null ? '#' + a : '');
-    const pos = v.filter(x => x > 0), best = isInv(EBY[i.exId]) && k === 'c' && pos.length ? Math.min(...pos) : Math.max(...v);
-    if (v.length) (series[k][key] = series[k][key] || []).push({ date:s.date, v:best }); }); }));
+  const series = { c:Stats.progression(sessions, 'c'), t:Stats.progression(sessions, 't'), r:Stats.progression(sessions, 'r') };
   // Clé = id de l'exercice, suivie de « #0 » / « #1 » pour la variante A / B.
   const kEx = k => EBY[k.split('#')[0]], kName = k => { const e = kEx(k), a = k.split('#')[1], va = variantsOf(e); return va && a != null ? va[+a].nom : e.nom; };
   const avail = k => Object.keys(series[k]).filter(id => series[k][id].length >= 2 && kEx(id) && series[k][id].some(p => p.v > 0));
@@ -1258,9 +1245,7 @@ function renderHist(){
   ch.append(c4);
 
   const c7 = chartCard('Muscles travaillés · 7 jours', 'Séries renseignées par muscle : principal = 1, en soutien = ½. Plus la couleur est soutenue, plus le muscle a travaillé.');
-  const W = {};
-  last7.forEach(x => x.items.forEach(i => { const e = EBY[i.exId]; if (!e) return; const n = i.done ? (doneSets(i).length || 1) : 0; if (!n) return;
-    const mu = musOf(e); mu.p.forEach(k => W[k] = (W[k] || 0) + n); mu.s.forEach(k => W[k] = (W[k] || 0) + n / 2); }));
+  const W = Object.fromEntries(Object.entries(Stats.muscles(last7)).map(([k, v]) => [k, v.total]));
   const wmax = Math.max(0, ...Object.values(W));
   if (wmax){ const nw = {}; for (const k in W) nw[k] = W[k] / wmax;
     const fig = el('div','mc-fig'); fig.style.maxWidth = '340px'; fig.innerHTML = bodyMap([], [], { weights:nw, aria:'Fréquence de travail par muscle sur 7 jours' }); c7.append(fig);
@@ -1279,7 +1264,7 @@ function renderHist(){
   ch.append(c5);
 
   const c6 = chartCard('Répartition', 'Exercices faits par catégorie, sur toutes les séances terminées.');
-  const byCat = {}; done.forEach(s => s.items.forEach(i => { const e = EBY[i.exId]; if (i.done && e && PBY[e.prog]){ const c = PBY[e.prog].cat; byCat[c] = (byCat[c] || 0) + 1; } }));
+  const byCat = Stats.byCategory(sessions);
   const tot = Object.values(byCat).reduce((a, b) => a + b, 0);
   if (tot){ const g = el('div'); g.style.cssText = 'display:grid;gap:12px;margin-top:6px';
     allCats().filter(c => byCat[c]).forEach(c => { const row = el('div'); const top = el('div'); top.style.cssText = 'display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px';
