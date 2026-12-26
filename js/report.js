@@ -42,12 +42,12 @@ function openReport(){
   const thera = EXOS.filter(e => e.groupe === 'Thérapeutique' && stages.some(p => p.id === e.prog));
   if (!thera.length) h('p', '–');
   thera.forEach(e => {
-    const rows = rehab.map(s => ({ s, it:s.items.find(i => sameEx(i.exId, e.id)) })).filter(x => x.it && x.it.sets.some(hasVal));
+    const rows = rehab.map(s => ({ s, it:s.items.find(i => sameEx(i.exId, e.id)) })).filter(x => doneSets(x.it).length);
     h('h3', e.nom + ' · ' + (PBY[e.prog] || {}).label);
     if (!rows.length){ h('p', 'Pas de valeurs saisies.').className = 'muted'; return; }
     const tb = el('table'); tb.innerHTML = '<thead><tr><th>Date</th><th>Séries</th><th>Douleur pendant</th></tr></thead>';
     const body = el('tbody');
-    rows.forEach(({ s, it }) => { const tr = el('tr'); tr.append(el('td', null, fmtD(s.date)), el('td', null, it.sets.filter(hasVal).map(setTxt).join(' / ')), el('td', null, it.douleur == null ? '–' : it.douleur + '/10')); body.append(tr); });
+    rows.forEach(({ s, it }) => { const tr = el('tr'); tr.append(el('td', null, fmtD(s.date)), el('td', null, doneSets(it).map(setTxt).join(' / ')), el('td', null, it.douleur == null ? '–' : it.douleur + '/10')); body.append(tr); });
     tb.append(body); page.append(tb);
   });
 
@@ -85,6 +85,9 @@ async function openDiag(){
   let version = '–'; try { version = ((await caches.keys()).find(k => k.startsWith('sport-')) || '').replace('sport-', '') || '–'; } catch(e){}
   const installed = matchMedia('(display-mode: standalone)').matches;
   row(true, 'Version de l’app : ' + version, installed ? 'Application installée.' : 'Ouverte dans le navigateur : installe-la (menu ⋮ → Installer l’application) pour le vibreur et les notifications.');
+  // Information seulement : ces valeurs ne sont pas validées après coup, elles restent dans les données sans compter.
+  const phantom = sessions.filter(x => x && x.done).reduce((n, x) => n + (x.items || []).filter(i => !i.done && (i.sets || []).some(hasVal)).length, 0);
+  row(phantom ? null : true, 'Exercices non cochés', phantom ? phantom + ' exercice(s) de séances terminées ont des valeurs mais ne sont pas cochés : ils ne comptent pas dans le volume, les records ni le bilan.' : 'Aucun : tout ce qui compte a été coché.');
   row(navigator.onLine, 'Réseau', navigator.onLine ? 'Connecté.' : 'Hors ligne : les séances restent enregistrées sur l’appareil et partiront à la prochaine synchro.');
   row(canVibrate ? (vibState === 'blocked' ? false : true) : false, 'Vibreur',
     !canVibrate ? 'Ce navigateur ne donne pas accès au vibreur.' : vibState === 'blocked' ? 'La dernière vibration a été refusée par le navigateur.'

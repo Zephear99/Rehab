@@ -515,3 +515,8 @@ body.gyming{overflow:hidden}
 .gym-f .btn:nth-child(3){flex:1.6}
 .gym-end{padding:40px 20px;display:grid;gap:12px;max-width:520px;margin:0 auto}
 .gym-end h2{margin:0;font-size:24px}
+
+/* Mode salle : le décompte vit dans le bouton Repos du pied, la pastille flottante est masquée pour ne rien recouvrir. */
+body.gyming #timerPill{display:none}
+.gym-rest.running{background:var(--ink);color:var(--surface);border-color:var(--ink);font-variant-numeric:tabular-nums}
+.gym-rest.over{background:var(--crit);color:#fff;border-color:var(--crit)}

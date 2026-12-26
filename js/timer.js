@@ -191,8 +191,12 @@ function startTimer(sec, label){
 }
 function startChrono(){ T.mode = 'up'; T.start = Date.now(); T.label = 'Chrono'; T.running = true; T.pausedLeft = null; T.rang = false; timerStarted(); }
 // Appelé dans le geste de l'utilisateur : c'est le seul moment où Chrome autorise à lancer le son et à demander les notifications.
-function timerStarted(){ clearNotify(); if (settings.lockMode !== 'off') askNotify(); bgStart(); tickLoop(); keepAwake(true); }
-function stopTimer(){ T.running = false; T.pausedLeft = null; clearInterval(T.iv); T.iv = null; keepAwake(false); bgStop(); clearNotify(); paintTimer(); }
+function timerStarted(){ clearNotify(); if (settings.lockMode !== 'off') askNotify(); bgStart(); tickLoop(); keepAwake(true); saveT(); }
+function stopTimer(){ T.running = false; T.pausedLeft = null; clearInterval(T.iv); T.iv = null; keepAwake(false); bgStop(); clearNotify(); paintTimer(); saveT(); }
+/* Le minuteur survit à un rechargement de la page (Android recharge parfois une app restée en arrière-plan) :
+   son état est gardé dans localStorage et restauré au démarrage. Les dates sont absolues, le temps restant reste juste. */
+const T_KEYS = ['mode','total','end','start','label','pausedLeft','last','rang'];
+function saveT(){ lsSet('pds_timer', T.running ? Object.fromEntries(T_KEYS.map(k => [k, T[k]])) : null); }
 // Retour dans l'app : l'écran a pu se verrouiller, ce qui libère le maintien de l'écran allumé.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden){ notifyRunning(); return; }
@@ -203,9 +207,9 @@ function togglePause(){
   if (!T.running || isOver()) return;
   if (T.pausedLeft == null){ T.pausedLeft = timerLeft(); clearInterval(T.iv); T.iv = null; }
   else { if (T.mode === 'down') T.end = Date.now() + T.pausedLeft * 1000; else T.start = Date.now() - T.pausedLeft * 1000; T.pausedLeft = null; tickLoop(); }
-  paintTimer();
+  paintTimer(); saveT();
 }
-function addTime(s){ if (!T.running || T.mode !== 'down') return; if (T.pausedLeft != null) T.pausedLeft += s; else { if (isOver()) T.end = Date.now(); T.end += s * 1000; } T.total += s; T.rang = false; T.tick = null; paintTimer(); }
+function addTime(s){ if (!T.running || T.mode !== 'down') return; if (T.pausedLeft != null) T.pausedLeft += s; else { if (isOver()) T.end = Date.now(); T.end += s * 1000; } T.total += s; T.rang = false; T.tick = null; paintTimer(); saveT(); }
 function tickLoop(){
   clearInterval(T.iv);
   T.iv = setInterval(() => {
@@ -213,15 +217,25 @@ function tickLoop(){
     if (T.mode === 'down' && !T.rang && left > 0 && settings.prewarn && settings.signal !== 'none'){
       const s = Math.ceil(left); if (s <= 5 && s !== 4 && s !== T.tick){ T.tick = s; preTick(s); }
     }
-    if (T.mode === 'down' && !T.rang && left <= 0){ T.rang = true; signalEnd(); }
+    if (T.mode === 'down' && !T.rang && left <= 0){ T.rang = true; signalEnd(); saveT(); }
     if (T.mode === 'down' && left <= -AUTO_STOP){ stopTimer(); return; }
     paintTimer();
   }, 250);
   paintTimer();
 }
 const ICON_STOP = '<rect x="7" y="7" width="10" height="10" rx="1.5"/>';
+/* En mode salle, le décompte s'affiche dans le bouton Repos du pied (place réservée) : la pastille flottante y est masquée
+   par le CSS, pour ne jamais recouvrir la saisie. */
+function paintGymRest(){
+  const b = document.querySelector('.gym-rest'); if (!b) return;
+  const txt = T.running ? fmtClock(timerLeft()) : fmtDur(Number(b.dataset.rest) || restDefault());
+  const label = b.lastChild && b.lastChild.nodeType === 3 ? b.lastChild : b.appendChild(document.createTextNode(''));
+  if (label.textContent !== txt) label.textContent = txt;
+  b.classList.toggle('running', T.running && !isOver()); b.classList.toggle('over', isOver());
+  b.setAttribute('aria-label', T.running ? 'Arrêter le repos, ' + txt : 'Lancer le repos de ' + txt);
+}
 function paintTimer(){
-  bgPaint();
+  bgPaint(); paintGymRest();
   let pill = $('#timerPill');
   if (!T.running){ if (pill) pill.remove(); }
   else {
@@ -320,3 +334,13 @@ function openTimer(){
   const foot = el('div','sheet-foot'); const cl = el('button','btn ghost','Fermer'); cl.type = 'button'; cl.onclick = close; foot.append(cl); box.append(foot);
   paintTimer();
 }
+
+/* Restauration du minuteur après un rechargement. Un repos fini depuis plus de AUTO_STOP secondes est oublié,
+   et un repos déjà sonné ne sonne pas une seconde fois. */
+(function restoreTimer(){
+  const st = lsGet('pds_timer'); if (!st) return;
+  Object.assign(T, st, { running:true, iv:null, tick:null });
+  if (T.mode === 'down' && T.pausedLeft == null && timerLeft() <= -AUTO_STOP){ T.running = false; saveT(); return; }
+  if (T.mode === 'down' && timerLeft() <= 0) T.rang = true;
+  if (T.pausedLeft == null) tickLoop(); else paintTimer();
+})();

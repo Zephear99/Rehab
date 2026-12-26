@@ -83,6 +83,9 @@ const thaw = o => (o == null ? null : JSON.parse(JSON.stringify(o)));
 const lsGet = k => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch(e){ return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch(e){ return false; } };
 const hasVal = s => !!(s && (s.r || s.c || s.t));
+/* Séries réellement faites : celles d'un exercice coché. Les valeurs d'un exercice non coché ne sont qu'une proposition
+   (reprise de la dernière fois) : elles ne comptent ni dans le volume, ni dans l'historique, ni comme « dernière fois ». */
+const doneSets = it => it && it.done && Array.isArray(it.sets) ? it.sets.filter(hasVal) : [];
 function toast(msg){ const t = el('div','toast',msg); document.body.append(t); setTimeout(() => t.remove(), 2600); }
 
 /* ================= thèmes ================= */
@@ -132,9 +135,11 @@ const store = {
     // Date de la semaine type : sert à savoir quelle version garder lors de la synchronisation.
     if (path === 'config/planning') lsSet('pds_planning_ts', body.ts != null ? body.ts : Date.now());
     if (!this.db){
-      if (path === 'config/planning') lsSet('pds_planning', body);
-      else { const all = lsGet('pds_sessions') || {}; all[body.id] = body; lsSet('pds_sessions', all); }
-      return Promise.resolve(true);
+      let ok;
+      if (path === 'config/planning') ok = lsSet('pds_planning', body);
+      else { const all = lsGet('pds_sessions') || {}; all[body.id] = body; ok = lsSet('pds_sessions', all); }
+      saveFailBanner(!ok, body);
+      return Promise.resolve(ok);
     }
     const copy = thaw(body);
     this.pending++; syncUI();
@@ -143,6 +148,20 @@ const store = {
     return this.q;
   },
 };
+/* Échec d'écriture (stockage plein, navigation privée…) : on le dit clairement, et on garde une copie de secours de la
+   séance pour la durée de l'onglet, le temps de libérer de la place ou d'exporter. */
+function saveFailBanner(failed, body){
+  let b = document.getElementById('saveFail');
+  if (!failed){ if (b){ b.remove(); store.mode = 'local'; syncUI(); } return; }
+  try { sessionStorage.setItem('pds_rescue_' + ((body && body.id) || 'planning'), JSON.stringify(body)); } catch(e){}
+  store.mode = 'err'; syncUI({ code:'quota' });
+  if (b) return;
+  b = el('div','banner crit'); b.id = 'saveFail'; b.setAttribute('role','alert');
+  b.style.cssText = 'position:fixed;left:12px;right:12px;top:calc(8px + env(safe-area-inset-top,0px));z-index:130;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.18)';
+  b.innerHTML = svgI(ICON.warn); b.append(el('span', null, 'Enregistrement impossible : le stockage du navigateur est plein ou bloqué. Ta séance est gardée tant que l’app reste ouverte : exporte une copie.'));
+  const x = el('button','btn sm','Exporter'); x.type = 'button'; x.style.marginLeft = 'auto'; x.onclick = () => exportData(); b.append(x);
+  document.body.append(b);
+}
 function syncUI(e){
   const s = store.pending ? 'busy' : store.mode;
   const txt = { pending:'Connexion…', cloud:'Synchronisé', busy:'Enregistrement…', local:(typeof ghCfg === 'function' && ghCfg()) ? 'Synchro GitHub' : 'Sur cet appareil', err:(e && e.code === 'invalid_argument') ? 'Lecture seule' : 'Non enregistré' }[s];
@@ -183,15 +202,21 @@ function nSets(e){
 /* Suivi d'une étape de rééducation. La semaine se compte depuis la première séance terminée de l'étape :
    rien à régler, et c'est le même calcul sur tous les appareils. Les blocs (« S4-S8 ») et la durée
    (« Durée 10 à 14 semaines ») sont lus dans le catalogue. */
+const PAUSE_DAYS = 8;   // à partir de 8 jours sans séance de l'étape, on parle de reprise après une pause
 function stageInfo(pid, dateStr){
   const p = PBY[pid]; if (!p || p.cat !== 'Rééducation') return null;
   const ref = dateStr || iso(new Date());
-  const first = sessions.filter(s => s && s.done && s.date <= ref && Array.isArray(s.slots) && s.slots.some(sl => sl.prog === pid)).map(s => s.date).sort()[0] || null;
-  const week = first ? Math.floor((parseISO(ref) - parseISO(first)) / (7 * 86400000)) + 1 : 1;
+  // Semaines ENTRAÎNÉES (au moins une séance terminée de l'étape), pas semaines du calendrier : une pause ne fait pas
+  // avancer les blocs. Après une pause, on reprend dans le même bloc (consigne : intensité plus faible).
+  const dates = sessions.filter(s => s && s.done && s.date <= ref && Array.isArray(s.slots) && s.slots.some(sl => sl.prog === pid)).map(s => s.date).sort();
+  const first = dates[0] || null, before = dates.filter(d => d < ref), last = before[before.length - 1] || null;
+  const weeks = new Set(dates.map(d => isoWeek(parseISO(d)))); weeks.add(isoWeek(parseISO(ref)));
+  const week = first ? weeks.size : 1;
+  const gap = last ? Math.round((parseISO(ref) - parseISO(last)) / 86400000) : 0, pause = gap >= PAUSE_DAYS;
   const blocs = (p.blocs || []).map(b => { const m = /S(\d+)\s*[-–]\s*S?(\d+)/.exec(b.sems || ''); return m ? Object.assign({ from:+m[1], to:+m[2] }, b) : null; }).filter(Boolean);
   const bloc = blocs.find(b => week >= b.from && week <= b.to) || (blocs.length && week > blocs[blocs.length - 1].to ? blocs[blocs.length - 1] : null);
   const dur = /Durée\s*(\d+)\s*à\s*(\d+)\s*semaines/i.exec((p.meta || []).join(' '));
-  return { first, week, bloc, min:dur ? +dur[1] : null, max:dur ? +dur[2] : null };
+  return { first, week, bloc, min:dur ? +dur[1] : null, max:dur ? +dur[2] : null, pause, gap };
 }
 /* Prescription du bloc en cours pour les exercices marqués « voir bloc A/B/C ». */
 const blocPresc = (e, dateStr) => { if (!/voir bloc/i.test(String(e.rep || ''))) return null; const st = stageInfo(e.prog, dateStr); return st && st.bloc ? st.bloc.presc : null; };
@@ -206,6 +231,7 @@ function stageLine(pid, dateStr){
   const prev = sessions.filter(s => s && s.done && s.date < (dateStr || iso(new Date())) && Array.isArray(s.slots) && s.slots.some(sl => sl.prog === pid)).map(s => s.date).sort().pop();
   const prevBloc = prev ? (stageInfo(pid, prev) || {}).bloc : null;
   const notes = [];
+  if (st.pause) notes.push('Reprise après ' + st.gap + ' jours de pause : même bloc, mais allège l’intensité aujourd’hui (les valeurs proposées sont celles d’avant la pause).');
   if (st.bloc && st.bloc.obj) notes.push(st.bloc.obj + '.');
   if (prevBloc && st.bloc && prevBloc.bloc !== st.bloc.bloc) notes.push('Nouveau bloc depuis ta dernière séance : adapte la charge.');
   if (st.max && st.week > st.max) notes.push('Durée prévue dépassée (' + st.max + ' semaines) : fais le point avec ton kiné.');
@@ -224,7 +250,7 @@ function restOf(e){
 }
 function lastValuesFor(exId, dateStr, alt){
   const past = sessions.filter(s => s && s.done && s.date < dateStr && Array.isArray(s.items)).sort((a, b) => a.date < b.date ? 1 : -1);
-  for (const s of past){ const it = s.items.find(i => sameItem(i, exId, alt)); if (it && Array.isArray(it.sets) && it.sets.some(hasVal)) return { date:s.date, sets:it.sets }; }
+  for (const s of past){ const it = s.items.find(i => sameItem(i, exId, alt) && doneSets(i).length); if (it) return { date:s.date, sets:it.sets }; }
   return null;
 }
 function exosFor(slots){
@@ -240,7 +266,9 @@ function exosFor(slots){
 /* Variante proposée par défaut : celle de la dernière séance où l'exercice a été fait, sinon A. */
 function defaultAlt(e, dateStr){
   const past = sessions.filter(s => s && s.date < dateStr && Array.isArray(s.items)).sort((a, b) => a.date < b.date ? 1 : -1);
-  for (const s of past){ const it = s.items.find(i => sameEx(i.exId, e.id) && altOf(i) != null); if (it) return altOf(it); }
+  // Rééducation : le plan alterne la variante A et la variante B d'une séance à l'autre (items « alternance A/B »).
+  const alternate = (PBY[e.prog] || {}).cat === 'Rééducation' && /altern/i.test(e.groupe || '');
+  for (const s of past){ const it = s.items.find(i => sameEx(i.exId, e.id) && altOf(i) != null); if (it) return alternate ? (altOf(it) === 0 ? 1 : 0) : altOf(it); }
   return 0;
 }
 function setsFrom(prev, n){
@@ -396,7 +424,7 @@ function programPicker({ eyebrow, title, note, current, okLabel, onOk }){
 function sessionStats(s){
   const items = s.items.filter(i => EBY[i.exId]);
   const done = items.filter(i => i.done).length;
-  const series = items.reduce((a, i) => a + i.sets.filter(hasVal).length, 0);
+  const series = items.reduce((a, i) => a + doneSets(i).length, 0);
   const pains = items.map(i => i.douleur).filter(v => v != null);
   return { total:items.length, done, series, maxPain: pains.length ? Math.max(...pains) : null };
 }
@@ -464,7 +492,7 @@ function renderSess(){
   right.append(status);
   const facts = el('div','facts'); facts.style.marginTop = '10px'; facts.id = 'heroFacts';
   const fact = (k, v) => { const f = el('div','fact'); f.append(el('div','k',k), el('div','v',v)); return f; };
-  facts.append(fact('Exercices', st.total), fact('Séries saisies', st.series), fact('Douleur max', st.maxPain == null ? '–' : st.maxPain + '/10'));
+  facts.append(fact('Exercices', st.total), fact('Séries faites', st.series), fact('Douleur max', st.maxPain == null ? '–' : st.maxPain + '/10'));
   right.append(facts);
   const progs = el('div','progs');
   if (!session.slots.length) progs.append(el('span','chip','Aucun programme'));
@@ -647,7 +675,7 @@ const fmtN = v => String(v).replace('.', ',');
 /* Séances terminées où l'exercice a été renseigné, de la plus ancienne à la plus récente. */
 function histOf(exId, beforeDate, alt){
   return sessions.filter(x => x.done && Array.isArray(x.items) && (!beforeDate || x.date < beforeDate)).sort((a, b) => a.date < b.date ? -1 : 1)
-    .map(x => { const it = x.items.find(i => sameItem(i, exId, alt)); return it && it.sets.some(hasVal) ? { date:x.date, sets:it.sets, douleur:it.douleur, alt:altOf(it) } : null; }).filter(Boolean);
+    .map(x => { const it = x.items.find(i => sameItem(i, exId, alt) && i.done); return doneSets(it).length ? { date:x.date, sets:it.sets, douleur:it.douleur, alt:altOf(it) } : null; }).filter(Boolean);
 }
 /* Meilleures valeurs ; 1RM estimé par la formule d'Epley (charge × (1 + reps / 30)).
    `inv` : la « charge » est une assistance (tractions assistées) : la meilleure est la plus FAIBLE, et le 1RM n'a pas de sens. */
@@ -750,7 +778,7 @@ function openGym(start){
     const body = el('div','gym-b'); body.append(exBlock(it, e, 900 + k, () => { const y = ov.scrollTop; paint(); ov.scrollTop = y; })); ov.append(body);
     const foot = el('div','gym-f');
     const prev = el('button','btn ghost big'); prev.type = 'button'; prev.innerHTML = svgI(ICON.left); prev.setAttribute('aria-label','Exercice précédent'); prev.disabled = k === 0; prev.onclick = () => go(k - 1);
-    const rest = el('button','btn ghost big'); rest.type = 'button'; rest.innerHTML = svgI(ICON.timer); rest.append(fmtDur(restOf(exView(e, altOf(it))))); rest.onclick = () => startTimer(restOf(e), e.nom);
+    const rest = el('button','btn ghost big gym-rest'); rest.type = 'button'; rest.dataset.rest = restOf(exView(e, altOf(it))); rest.innerHTML = svgI(ICON.timer); rest.append(fmtDur(restOf(exView(e, altOf(it))))); rest.onclick = () => T.running ? stopTimer() : startTimer(restOf(e), e.nom);
     const done = el('button','btn big'); done.type = 'button'; done.innerHTML = svgI(ICON.check); done.append(it.done ? 'Suivant à faire' : 'Fait');
     done.onclick = () => {
       if (!it.done){ it.done = true; saveSessionSoon(); if (settings.autoRest) startTimer(restOf(e), e.nom); }
@@ -1133,7 +1161,7 @@ function hideTip(card){ const t = card.querySelector('.tip'); if (t) t.style.opa
 
 /* ================= HISTORIQUE ================= */
 let histEx = '', histMetric = 'c';
-const nSeries = s => s.items.reduce((a, i) => a + i.sets.filter(hasVal).length, 0);
+const nSeries = s => s.items.reduce((a, i) => a + doneSets(i).length, 0);
 /* Séances passées commencées (au moins un exercice coché) mais jamais clôturées avec « Terminer la séance ».
    Elles n'apparaissent ni dans l'historique ni dans les records : on les liste, et on peut toutes les clôturer d'un coup. */
 const pendingSessions = () => { const today = iso(new Date());
@@ -1199,7 +1227,7 @@ function renderHist(){
   const c4 = chartCard('Progression par exercice', 'Valeur maximale relevée, séance après séance : c’est la charge qui progresse, pas le mouvement.');
   const MET = { c:['Charge', ' kg'], t:['Tenue', ' s'], r:['Reps', ''] };
   const series = { c:{}, t:{}, r:{} };
-  done.forEach(s => s.items.forEach(i => { ['c','t','r'].forEach(k => {
+  done.forEach(s => s.items.forEach(i => { if (!i.done) return; ['c','t','r'].forEach(k => {
     const v = i.sets.map(x => parseFloat(String(x[k] || '').replace(',', '.'))).filter(Number.isFinite);
     const a = altOf(i), key = HKEY(i.exId) + (variantsOf(EBY[i.exId]) && a != null ? '#' + a : '');
     const pos = v.filter(x => x > 0), best = isInv(EBY[i.exId]) && k === 'c' && pos.length ? Math.min(...pos) : Math.max(...v);
@@ -1225,7 +1253,7 @@ function renderHist(){
 
   const c7 = chartCard('Muscles travaillés · 7 jours', 'Séries renseignées par muscle : principal = 1, en soutien = ½. Plus la couleur est soutenue, plus le muscle a travaillé.');
   const W = {};
-  last7.forEach(x => x.items.forEach(i => { const e = EBY[i.exId]; if (!e) return; const n = i.sets.filter(hasVal).length || (i.done ? 1 : 0); if (!n) return;
+  last7.forEach(x => x.items.forEach(i => { const e = EBY[i.exId]; if (!e) return; const n = i.done ? (doneSets(i).length || 1) : 0; if (!n) return;
     const mu = musOf(e); mu.p.forEach(k => W[k] = (W[k] || 0) + n); mu.s.forEach(k => W[k] = (W[k] || 0) + n / 2); }));
   const wmax = Math.max(0, ...Object.values(W));
   if (wmax){ const nw = {}; for (const k in W) nw[k] = W[k] / wmax;
