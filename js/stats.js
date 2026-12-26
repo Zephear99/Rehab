@@ -5,8 +5,9 @@
    reçoivent le catalogue par un contexte (`ctx`), ce qui permet de les tester sans navigateur (tests/stats.test.js).
 
    Règles de comptage, appliquées partout :
-   - une série compte seulement si l'exercice est coché (« fait ») ; un exercice non coché compte 0, quelles que soient ses valeurs ;
-   - exercice coché avec des valeurs : une série par ligne renseignée ;
+   - une série compte seulement si l'exercice est coché (« fait »), ou si la série elle-même a été validée en mode salle
+     (`ok`) : un exercice arrêté après 2 séries sur 4 compte 2. Des valeurs pré-remplies sans validation comptent 0 ;
+   - exercice coché avec des valeurs : une série par ligne renseignée ou validée ;
    - exercice coché sans aucune valeur : le nombre de séries prévu par la prescription (« 4 × 8 » → 4), 1 si elle n'en donne pas ;
    - muscles : principal = 1 par série, en soutien = ½ ;
    - « les N derniers jours » = aujourd'hui et les N − 1 jours précédents ;
@@ -38,8 +39,9 @@ const Stats = (() => {
 
   /* Séries réellement faites d'un exercice de séance. */
   function setsDone(it, ctx = appCtx()){
-    if (!it || !it.done) return 0;
-    const n = Array.isArray(it.sets) ? it.sets.filter(filled).length : 0;
+    const sets = it && Array.isArray(it.sets) ? it.sets : [];
+    if (!it || !it.done) return sets.filter(s => s && s.ok).length;
+    const n = sets.filter(s => filled(s) || (s && s.ok)).length;
     if (n) return n;
     const e = ctx.ex(it.exId); return e ? plannedSets(ctx.view(e, ctx.alt(it))) : 0;
   }

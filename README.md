@@ -14,7 +14,8 @@ Le site n'a ni serveur ni compte. Il est fait de fichiers statiques publiés par
 - **Rééducation par étapes** : l'app affiche la semaine de l'étape, le bloc en cours et sa prescription (par exemple « Semaine 5 / 14 · bloc B · 4 × 8 »). Elle signale aussi un changement de bloc et la durée minimale atteinte.
 - **Rappel de la douleur à 24 h** : le lendemain d'une séance de rééducation, l'écran du jour demande la douleur en un appui.
 - **Minuteur** : repos par exercice, préavis par vibration à 5 s puis à 3, 2 et 1 s, quatre sonneries au choix, vibration de fin, notification téléphone verrouillé. La sortie du son se règle sur « Multimédia » (audible en mode Vibreur) ou « Notification » (ne coupe jamais la musique).
-- **Mode salle** : un exercice à la fois en plein écran, avec des onglets par entraînement, une barre d'exercices, le glissement du doigt et de gros boutons « Repos » et « Fait ».
+- **Mode salle** : une série à la fois. Les valeurs proposées s'affichent en grand ; « Série faite » valide la série en un geste, lance le repos prévu en plein écran et prépare la suivante. Une valeur se corrige avec − / +. Une série vide ne se valide pas. Onglets par entraînement, barre d'exercices et glissement du doigt restent là ; le mode salle rouvre au même endroit après un rechargement.
+- **Repos** : la sonnerie de fin est programmée dès le lancement sur l'horloge audio, elle tombe à l'heure même si le téléphone ralentit l'app. +30 s et Passer la reprogramment ou l'annulent. L'écran reste allumé pendant tout le mode salle.
 - **Planning** : une semaine type, avec la possibilité d'ajuster une journée sans toucher au reste.
 - **Bibliothèque** : tous les exercices, leurs consignes et les muscles sollicités.
 - **Historique** : statistiques, courbes de progression par exercice, séances commencées mais pas clôturées (avec une clôture groupée).
@@ -102,4 +103,4 @@ Chaque exercice ressemble à ceci :
 
 ## Tests
 
-`node tests/stats.test.js` (moteur de calcul, sans navigateur), `node tests/rapide.test.js` et `node tests/confidentialite.test.js` (Node 18 ou plus, Playwright avec Chromium). Ils utilisent un programme fictif (`tests/fixture-programme.json`) : aucune donnée réelle dans ce dépôt.
+`node tests/stats.test.js` (moteur de calcul, sans navigateur), `node tests/rapide.test.js`, `node tests/salle.test.js` (mode salle et repos) et `node tests/confidentialite.test.js` (Node 18 ou plus, Playwright avec Chromium). Ils utilisent un programme fictif (`tests/fixture-programme.json`) : aucune donnée réelle dans ce dépôt.

@@ -56,13 +56,29 @@ const MELODIES = {
   gong:   { nom:'Gong', notes:[[0,196,2.6,'sine'],[0,392,1.8,'sine'],[0,588,1.2,'sine'],[1.4,196,2,'sine'],[1.4,294,1.5,'sine']] },
   bips:   { nom:'Bips', notes:[[0,880,.18,'sine'],[.22,880,.18,'sine'],[.44,880,.18,'sine']] },
 };
-function playNotes(notes){
+/* `delay` : secondes avant de jouer, sur l'horloge audio. Renvoie les oscillateurs créés (pour pouvoir les annuler). */
+function playNotes(notes, delay){
+  const out = [];
   try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.resume) audioCtx.resume();
     notes.forEach(([t, f, d, type]) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = type; o.frequency.value = f; o.connect(g); g.connect(audioCtx.destination);
-      const peak = type === 'square' ? .07 : .25, t0 = audioCtx.currentTime + t;
-      g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(peak, t0 + .015); g.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.start(t0); o.stop(t0 + d + .02); });
+      const peak = type === 'square' ? .07 : .25, t0 = audioCtx.currentTime + (delay || 0) + t;
+      g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(peak, t0 + .015); g.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.start(t0); o.stop(t0 + d + .02); out.push(o); });
   } catch(e){}
+  return out;
 }
+/* Sonnerie de fin programmée à l'avance sur l'horloge audio, au moment du geste qui lance le repos : elle tombe à la
+   seconde même si Chrome ralentit les minuteries de la page (écran éteint, autre app). Annulée et reprogrammée à chaque
+   changement (+30 s, pause, arrêt). Si l'audio était suspendu à l'heure de fin, la sonnerie classique prend le relais. */
+let endSched = [], endAt = 0;
+function cancelEnd(){ endSched.forEach(o => { try { o.stop(); } catch(e){} }); endSched = []; endAt = 0; }
+function scheduleEnd(){
+  cancelEnd();
+  if (!T.running || T.mode !== 'down' || T.pausedLeft != null || !soundOn() || settings.musicSafe) return;
+  const left = (T.end - Date.now()) / 1000; if (left <= .3) return;
+  endSched = playNotes((MELODIES[settings.melody] || MELODIES.fanfare).notes, left);
+  endAt = audioCtx ? audioCtx.currentTime + left : 0;
+}
+const endPlayed = () => endSched.length && audioCtx && audioCtx.state === 'running' && audioCtx.currentTime >= endAt - .5;
 const playBeep = () => playNotes((MELODIES[settings.melody] || MELODIES.fanfare).notes);
 const soundOn = () => settings.signal === 'both' || settings.signal === 'sound';
 const vibeOn = () => settings.signal === 'both' || settings.signal === 'vibrate';
@@ -84,7 +100,8 @@ function signalEnd(){
   // la musique un instant puis la remet, alors qu'un son joué par l'app peut la mettre en pause.
   const vOk = vib && vibrate([600, 150, 600, 150, 1200]);
   if (settings.signal !== 'none' && (document.hidden || (vib && !vOk) || (snd && settings.musicSafe))) notifyEnd();
-  if (snd && !settings.musicSafe) playBeep();
+  if (snd && !settings.musicSafe && !endPlayed()) playBeep();
+  endSched = [];
   if (settings.signal !== 'none') flashScreen();
 }
 
@@ -186,16 +203,16 @@ const isOver = () => T.running && T.mode === 'down' && timerLeft() <= 0;
 function startTimer(sec, label){
   if (soundOn() && !settings.musicSafe){ try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume && audioCtx.resume(); } catch(e){} }
   if (settings.lastRest !== sec){ settings.lastRest = sec; saveSettings(); }
-  T.mode = 'down'; T.total = sec; T.last = sec; T.end = Date.now() + sec * 1000; T.label = label || 'Repos'; T.running = true; T.rang = false; T.pausedLeft = null; T.tick = null;
-  timerStarted();
+  T.mode = 'down'; T.total = sec; T.last = sec; T.end = Date.now() + sec * 1000; T.label = label || 'Repos'; T.running = true; T.rang = false; T.pausedLeft = null; T.tick = null; T.gym = false;
+  timerStarted(); scheduleEnd();
 }
 function startChrono(){ T.mode = 'up'; T.start = Date.now(); T.label = 'Chrono'; T.running = true; T.pausedLeft = null; T.rang = false; timerStarted(); }
 // Appelé dans le geste de l'utilisateur : c'est le seul moment où Chrome autorise à lancer le son et à demander les notifications.
 function timerStarted(){ clearNotify(); if (settings.lockMode !== 'off') askNotify(); bgStart(); tickLoop(); keepAwake(true); saveT(); }
-function stopTimer(){ T.running = false; T.pausedLeft = null; clearInterval(T.iv); T.iv = null; keepAwake(false); bgStop(); clearNotify(); paintTimer(); saveT(); }
+function stopTimer(){ T.running = false; T.pausedLeft = null; T.gym = false; clearInterval(T.iv); T.iv = null; cancelEnd(); if (!document.body.classList.contains('gyming')) keepAwake(false); bgStop(); clearNotify(); paintTimer(); saveT(); }
 /* Le minuteur survit à un rechargement de la page (Android recharge parfois une app restée en arrière-plan) :
    son état est gardé dans localStorage et restauré au démarrage. Les dates sont absolues, le temps restant reste juste. */
-const T_KEYS = ['mode','total','end','start','label','pausedLeft','last','rang'];
+const T_KEYS = ['mode','total','end','start','label','pausedLeft','last','rang','gym'];
 function saveT(){ lsSet('pds_timer', T.running ? Object.fromEntries(T_KEYS.map(k => [k, T[k]])) : null); }
 // Retour dans l'app : l'écran a pu se verrouiller, ce qui libère le maintien de l'écran allumé.
 document.addEventListener('visibilitychange', () => {
@@ -207,9 +224,9 @@ function togglePause(){
   if (!T.running || isOver()) return;
   if (T.pausedLeft == null){ T.pausedLeft = timerLeft(); clearInterval(T.iv); T.iv = null; }
   else { if (T.mode === 'down') T.end = Date.now() + T.pausedLeft * 1000; else T.start = Date.now() - T.pausedLeft * 1000; T.pausedLeft = null; tickLoop(); }
-  paintTimer(); saveT();
+  scheduleEnd(); paintTimer(); saveT();
 }
-function addTime(s){ if (!T.running || T.mode !== 'down') return; if (T.pausedLeft != null) T.pausedLeft += s; else { if (isOver()) T.end = Date.now(); T.end += s * 1000; } T.total += s; T.rang = false; T.tick = null; paintTimer(); saveT(); }
+function addTime(s){ if (!T.running || T.mode !== 'down') return; if (T.pausedLeft != null) T.pausedLeft += s; else { if (isOver()) T.end = Date.now(); T.end += s * 1000; } T.total += s; T.rang = false; T.tick = null; scheduleEnd(); paintTimer(); saveT(); }
 function tickLoop(){
   clearInterval(T.iv);
   T.iv = setInterval(() => {
@@ -227,12 +244,13 @@ const ICON_STOP = '<rect x="7" y="7" width="10" height="10" rx="1.5"/>';
 /* En mode salle, le décompte s'affiche dans le bouton Repos du pied (place réservée) : la pastille flottante y est masquée
    par le CSS, pour ne jamais recouvrir la saisie. */
 function paintGymRest(){
-  const b = document.querySelector('.gym-rest'); if (!b) return;
-  const txt = T.running ? fmtClock(timerLeft()) : fmtDur(Number(b.dataset.rest) || restDefault());
-  const label = b.lastChild && b.lastChild.nodeType === 3 ? b.lastChild : b.appendChild(document.createTextNode(''));
-  if (label.textContent !== txt) label.textContent = txt;
-  b.classList.toggle('running', T.running && !isOver()); b.classList.toggle('over', isOver());
-  b.setAttribute('aria-label', T.running ? 'Arrêter le repos, ' + txt : 'Lancer le repos de ' + txt);
+  if (typeof gymSync === 'function' && gymSync) gymSync();   // bascule série ↔ repos quand le repos commence ou finit
+  const ring = document.querySelector('.gr-ring');
+  if (ring && T.running){ const left = timerLeft(), b = ring.querySelector('.gr-c b'), arc = ring.querySelector('.arc');
+    if (b) b.textContent = fmtClock(left);
+    if (arc){ const c = Number(arc.getAttribute('stroke-dasharray')); arc.setAttribute('stroke-dashoffset', String(c * (1 - Math.max(0, Math.min(1, left / (T.total || 1)))))); arc.style.stroke = left <= 5 ? 'var(--warn)' : ''; } }
+  const clock = document.getElementById('gymClock');
+  if (clock && T.running){ const sp = clock.querySelector('span'); if (sp) sp.textContent = fmtClock(timerLeft()); clock.classList.toggle('over', isOver()); }
 }
 function paintTimer(){
   bgPaint(); paintGymRest();

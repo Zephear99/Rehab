@@ -78,15 +78,16 @@ const tests = {
   },
   'C6 · en mode salle, le minuteur ne recouvre jamais l’échelle de douleur': async b => {
     const p = await open(b);
-    await p.evaluate(`viewDate = new Date(); session = newSession(new Date(), [{ prog:'musc-pec-stat', sem:null }]); renderSess();`);
+    await p.evaluate(`viewDate = new Date(); session = newSession(new Date(), [{ prog:'musc-pec-stat', sem:null }]); session.items.forEach(i => i.sets.forEach(s => { s.r = '10'; s.c = '20'; })); renderSess();`);
     await p.getByRole('button', { name:'Mode salle' }).click(); await p.waitForTimeout(200);
-    return p.evaluate(`(async () => { startTimer(90, 'Test'); await new Promise(r => setTimeout(r, 300));
+    await p.getByRole('button', { name:'Série faite' }).click();
+    return p.evaluate(`(async () => { await new Promise(r => setTimeout(r, 300));
       const ov = document.querySelector('.gym'); let cov = []; const pill = document.querySelector('#timerPill');
       const box = pill && getComputedStyle(pill).display !== 'none' ? pill.getBoundingClientRect() : null;
       for (let y = 0; box && y <= ov.scrollHeight; y += 20){ ov.scrollTop = y; await new Promise(r => requestAnimationFrame(r)); const pb = pill.getBoundingClientRect();
         document.querySelectorAll('.gym .pain button').forEach(bt => { const r = bt.getBoundingClientRect(), x = r.left + r.width / 2, yy = r.top + r.height / 2; if (x > pb.left && x < pb.right && yy > pb.top && yy < pb.bottom) cov.push(bt.textContent); }); }
-      const rest = document.querySelector('.gym-rest'); const shown = rest && /\\d:\\d\\d/.test(rest.textContent);
-      return [!cov.length && shown, 'recouverts : ' + ([...new Set(cov)].join(',') || 'aucun') + ' · décompte dans le pied : ' + !!shown]; })()`);
+      const pillOn = !!box; const sh = document.querySelector('.gr-c b, #gymClock span'); const shown = sh && /\\d:\\d\\d/.test(sh.textContent);
+      return [!cov.length && !pillOn && shown, 'recouverts : ' + ([...new Set(cov)].join(',') || 'aucun') + ' · pastille flottante ' + pillOn + ' · décompte à l’écran : ' + !!shown]; })()`);
   },
   'C7 · le minuteur survit à un rechargement': async b => {
     const p = await open(b);

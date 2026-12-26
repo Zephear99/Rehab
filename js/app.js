@@ -737,74 +737,192 @@ function openExercise(e, alt){
     box.append(l); }
   const foot = el('div','sheet-foot'); const cl = el('button','btn ghost','Fermer'); cl.type = 'button'; cl.onclick = () => box.parentNode.remove(); foot.append(cl); box.append(foot);
 }
-/* Mode salle : un exercice à la fois en plein écran, gros boutons, pour le téléphone tenu d'une main entre deux séries.
-   Il réutilise le bloc d'exercice de la séance : saisies, variantes, records et douleur restent les mêmes.
-   Navigation libre : barre d'exercices en haut, flèches, glissement du doigt ; « Fait » mène au prochain exercice
-   non fait. Le bouton retour d'Android ferme le mode salle au lieu de quitter l'app. */
+/* Mode salle : une SÉRIE à la fois, pour le téléphone tenu d'une main.
+   « Série faite » valide la série en cours (un seul geste si les valeurs proposées sont les bonnes), lance le repos prévu
+   et prépare la série suivante avec les mêmes valeurs. Pendant le repos, l'écran montre le décompte, la suite, et à la fin
+   d'un exercice de rééducation la douleur pendant l'exercice : rien ne recouvre une saisie. Le tableau complet des séries
+   reste accessible. Navigation libre : onglets d'entraînement, puces d'exercices, flèches, glissement du doigt.
+   Le bouton retour d'Android ferme le mode salle. Après un rechargement, le mode salle rouvre sur le même exercice. */
+const GYM_KEY = 'pds_gym';
+let gymSync = null;   // appelé par le minuteur (paintTimer) pour basculer entre l'écran de série et l'écran de repos
+/* Valeur affichable d'une série : les champs utilisés par l'exercice. */
+function gymFields(it, e){
+  const used = ['r','c','t'].filter(k => it.sets.some(s => numv(s[k])));
+  if (used.length) return used;
+  return /\d+\s*s\b/.test(String(exView(e, altOf(it)).rep || '')) ? ['t','c'] : ['r','c'];
+}
+const GYM_LBL = { r:'répétitions', c:'kg', t:'secondes' };
+function gymStep(k, v){ return k === 'r' ? 1 : k === 't' ? 5 : (v != null && v < 10 ? 1 : 2.5); }
 function openGym(start){
   const items = session.items.filter(i => EBY[i.exId]).sort((a, b) => bySeq(EBY[a.exId].prog, EBY[b.exId].prog));
   if (!items.length) return;
-  let k = start != null ? start : Math.max(0, items.findIndex(i => !i.done));
+  let k = start != null && start < items.length ? start : Math.max(0, items.findIndex(i => !i.done));
   const ov = el('div','gym'); ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true');
-  let open = true;
-  const shut = () => { if (!open) return; open = false; window.removeEventListener('popstate', onPop); flushSave(); ov.remove(); document.body.classList.remove('gyming'); renderSess(); };
+  let open = true, edit = null, table = false, restHidden = false, lastDone = null, shown = null;
+  const touched = new WeakSet();   // séries corrigées à la main pendant ce mode salle : on ne les écrase pas
+  const shut = () => { if (!open) return; open = false; gymSync = null; lsSet(GYM_KEY, null); window.removeEventListener('popstate', onPop); flushSave(); ov.remove();
+    document.body.classList.remove('gyming'); if (!T.running) keepAwake(false); renderSess(); };
   const onPop = () => shut();
   const close = () => { if (history.state && history.state.gym) history.back(); else shut(); };   // history.back() déclenche onPop
-  const go = i => { if (i < 0 || i >= items.length || i === k) return; k = i; paint(); ov.scrollTop = 0; };
+  const go = i => { if (i < 0 || i >= items.length || i === k) return; k = i; edit = null; table = false; restHidden = true; paint(); ov.scrollTop = 0; };
   const nextTodo = () => { for (let d = 1; d <= items.length; d++){ const i = (k + d) % items.length; if (!items[i].done) return i; } return -1; };
-  function paint(){
-    ov.innerHTML = '';
-    const it = items[k], e = EBY[it.exId], p = PBY[e.prog] || {};
-    // Plusieurs entraînements dans la séance : un onglet par entraînement, et la barre d'exercices ne montre que le sien.
-    const pids = [...new Set(items.map(i => EBY[i.exId].prog))], inProg = items.map((i, n) => n).filter(n => EBY[items[n].exId].prog === e.prog);
+  const curSet = it => { const i = it.sets.findIndex(s => !s.ok); return i < 0 ? it.sets.length - 1 : i; };
+  const resting = () => T.running && T.gym && !isOver() && !restHidden;
+  const needPain = i => i != null && items[i] && items[i].douleur == null && (PBY[EBY[items[i].exId].prog] || {}).cat === 'Rééducation';
+  gymSync = () => { if (open && shown !== (resting() ? 'rest' : 'set')) paint(); };
+
+  function validate(){
+    const it = items[k], e = EBY[it.exId], si = curSet(it), s = it.sets[si];
+    if (it.done){ const n = nextTodo(); if (n < 0) finish(); else go(n); return; }
+    // Pas de série fantôme : une série sans aucune valeur ne se valide pas, on ouvre la correction à la place.
+    if (!['r','c','t'].some(f => numv(s[f]))){ edit = gymFields(it, e)[0]; paint(); const i = $('#gymEdit'); if (i) i.focus(); toast('Saisis au moins une valeur pour valider la série'); return; }
+    s.ok = true; dropFrom(it);
+    // Séries suivantes prêtes : elles reprennent les valeurs de celle-ci (une correction de charge suit), sauf celles déjà corrigées à la main.
+    it.sets.slice(si + 1).forEach(x => { if (!x.ok && !touched.has(x)) ['r','c','t'].forEach(f => { x[f] = s[f] || ''; }); });
+    let n = k;
+    if (it.sets.every(x => x.ok)){ it.done = true; lastDone = k; n = nextTodo(); }
+    saveSessionSoon(); updateCounts(); edit = null;
+    if (n < 0){ finish(); return; }
+    restHidden = false; T.gym = true; startTimer(restOf(exView(e, altOf(it))), exView(e, altOf(it)).nom); T.gym = true; saveT();
+    if (n !== k){ k = n; }
+    paint(); ov.scrollTop = 0;
+    const d = ov.querySelector('.gs-dot.ok:last-of-type'); if (d) d.classList.add('pop');
+  }
+  const dropFrom = it => { it.from = null; };
+
+  function header(e, p, inProg){
     const head = el('div','gym-h');
     const t = el('div'); t.style.minWidth = '0'; t.append(el('div','eyebrow', 'Exercice ' + (inProg.indexOf(k) + 1) + ' / ' + inProg.length + ' · ' + (p.label || '')));
+    const right = el('div','gym-hr');
+    if (T.running && T.gym && !resting()){ const c = el('button','gym-clock' + (isOver() ? ' over' : '')); c.type = 'button'; c.id = 'gymClock';
+      c.innerHTML = svgI(ICON.timer); c.append(el('span', null, fmtClock(timerLeft()))); c.setAttribute('aria-label','Voir le repos');
+      c.onclick = () => { if (isOver()) stopTimer(); else { restHidden = false; paint(); } }; right.append(c); }
     const x = el('button','ibtn'); x.type = 'button'; x.setAttribute('aria-label','Quitter le mode salle'); x.innerHTML = svgI('<path d="M6 6l12 12M18 6L6 18"/>'); x.onclick = close;
-    head.append(t, x); ov.append(head);
+    right.append(x); head.append(t, right); return head;
+  }
+  function nav(e){
+    const frag = document.createDocumentFragment();
+    const pids = [...new Set(items.map(i => EBY[i.exId].prog))];
     if (pids.length > 1){
       const progs = el('div','gym-progs'); progs.setAttribute('role','tablist');
       pids.forEach(pid => { const idx = items.map((i, n) => n).filter(n => EBY[items[n].exId].prog === pid), nd = idx.filter(n => items[n].done).length;
         const b = el('button','gym-prog' + (pid === e.prog ? ' cur' : '') + (nd === idx.length ? ' done' : '')); b.type = 'button'; b.setAttribute('role','tab'); b.setAttribute('aria-selected', String(pid === e.prog));
         b.append(el('span', null, (PBY[pid] || {}).label || ''), el('small', null, nd + '/' + idx.length));
         b.onclick = () => go(idx.find(n => !items[n].done) ?? idx[0]); progs.append(b); });
-      ov.append(progs);
+      frag.append(progs);
     }
-    // Barre d'exercices de l'entraînement en cours : on choisit librement lequel faire.
+    const inProg = items.map((i, n) => n).filter(n => EBY[items[n].exId].prog === e.prog);
     const bar = el('div','gym-chips'); bar.setAttribute('role','tablist');
-    items.forEach((x2, i) => { if (EBY[x2.exId].prog !== e.prog) return; const ex = exView(EBY[x2.exId], altOf(x2));
-      const c = el('button','gym-chip' + (i === k ? ' cur' : '') + (x2.done ? ' done' : '')); c.type = 'button'; c.setAttribute('role','tab'); c.setAttribute('aria-selected', String(i === k));
+    inProg.forEach(i => { const x2 = items[i], ex = exView(EBY[x2.exId], altOf(x2)), part = !x2.done && x2.sets.some(s => s.ok);
+      const c = el('button','gym-chip' + (i === k ? ' cur' : '') + (x2.done ? ' done' : part ? ' part' : '')); c.type = 'button'; c.setAttribute('role','tab'); c.setAttribute('aria-selected', String(i === k));
       c.append(el('b', null, x2.done ? '✓' : String(inProg.indexOf(i) + 1)), el('span', null, ex.nom)); c.onclick = () => go(i); bar.append(c); });
-    ov.append(bar);
-    const body = el('div','gym-b'); body.append(exBlock(it, e, 900 + k, () => { const y = ov.scrollTop; paint(); ov.scrollTop = y; })); ov.append(body);
-    const foot = el('div','gym-f');
-    const prev = el('button','btn ghost big'); prev.type = 'button'; prev.innerHTML = svgI(ICON.left); prev.setAttribute('aria-label','Exercice précédent'); prev.disabled = k === 0; prev.onclick = () => go(k - 1);
-    const rest = el('button','btn ghost big gym-rest'); rest.type = 'button'; rest.dataset.rest = restOf(exView(e, altOf(it))); rest.innerHTML = svgI(ICON.timer); rest.append(fmtDur(restOf(exView(e, altOf(it))))); rest.onclick = () => T.running ? stopTimer() : startTimer(restOf(e), e.nom);
-    const done = el('button','btn big'); done.type = 'button'; done.innerHTML = svgI(ICON.check); done.append(it.done ? 'Suivant à faire' : 'Fait');
-    done.onclick = () => {
-      if (!it.done){ it.done = true; saveSessionSoon(); if (settings.autoRest) startTimer(restOf(e), e.nom); }
-      const n = nextTodo(); if (n < 0) finish(); else { k = n; paint(); ov.scrollTop = 0; }
-    };
-    const next = el('button','btn ghost big'); next.type = 'button'; next.innerHTML = svgI(ICON.right); next.setAttribute('aria-label','Exercice suivant'); next.disabled = k === items.length - 1; next.onclick = () => go(k + 1);
-    foot.append(prev, rest, done, next); ov.append(foot);
+    frag.append(bar);
+    return frag;
+  }
+  function setView(it, e){
+    const ev = exView(e, altOf(it)), va = variantsOf(e), body = el('div','gs');
+    const nm = el('button','gs-name', ev.nom); nm.type = 'button'; nm.onclick = () => openExercise(e, altOf(it)); body.append(nm);
+    const meta = el('div','gs-meta'); meta.append(el('span', null, va && altOf(it) != null ? va[altOf(it)].presc : blocPresc(e, session.date) || prescOf(e)));
+    meta.append(el('span', null, 'Repos ' + fmtDur(restOf(ev))));
+    if (it.from) meta.append(el('span','chip carry', 'repris du ' + fmtShort(it.from)));
+    if (isRecord(it, e, session.date)){ const pr = el('span','chip pr'); pr.innerHTML = svgI(ICON.star); pr.append('Record'); meta.append(pr); }
+    body.append(meta);
+    if (va){ const sg = el('div','seg altpick'); sg.setAttribute('role','group'); sg.setAttribute('aria-label','Variante faite');
+      va.forEach((x, n) => { const b = el('button', null, ALT_LETTERS[n] + ' · ' + x.nom); b.type = 'button'; b.setAttribute('aria-pressed', String(altOf(it) === n));
+        b.onclick = () => { if (altOf(it) === n) return; it.alt = n;
+          if (!it.sets.some(s => s.ok) && (it.from || !it.sets.some(hasVal))){ const prev = lastValuesFor(e.id, session.date, n); it.sets = setsFrom(prev, nSets({ rep:x.presc })); it.from = prev ? prev.date : null; }
+          saveSessionSoon(); paint(); };
+        sg.append(b); });
+      body.append(sg); }
+    if (table){ body.append(exBlock(it, e, 900 + k, () => paint())); const b = el('button','btn ghost sm gs-more','Revenir à la série'); b.type = 'button'; b.onclick = () => { table = false; paint(); }; body.append(b); return body; }
+    const si = curSet(it), s = it.sets[si];
+    const dots = el('div','gs-dots'); dots.setAttribute('role','group'); dots.setAttribute('aria-label','Séries');
+    it.sets.forEach((x, n) => { const d = el('button','gs-dot' + (x.ok ? ' ok' : '') + (n === si && !it.done ? ' cur' : '')); d.type = 'button'; d.textContent = String(n + 1);
+      d.setAttribute('aria-label', 'Série ' + (n + 1) + (x.ok ? ', faite' : '')); d.onclick = () => { if (x.ok && !confirm('Annuler la validation de la série ' + (n + 1) + ' ?')) return; x.ok = false; it.done = false; saveSessionSoon(); updateCounts(); paint(); }; dots.append(d); });
+    body.append(dots);
+    body.append(el('div','gs-set', it.done ? 'Exercice fait' : 'Série ' + (si + 1) + ' sur ' + it.sets.length));
+    const fields = gymFields(it, e), tiles = el('div','gs-tiles' + (edit ? ' one' : fields.length === 3 ? ' three' : ''));
+    const setVal = (f, v) => { s[f] = v; touched.add(s); saveSessionSoon(); };
+    (edit ? [edit] : fields).forEach(f => {
+      const lab = f === 'c' && isInv(e) ? 'kg d’assistance' : GYM_LBL[f];
+      if (edit === f){
+        const st = el('div','gs-step');
+        const minus = el('button', null, '−'), plus = el('button', null, '+'); minus.type = plus.type = 'button'; minus.setAttribute('aria-label','Moins'); plus.setAttribute('aria-label','Plus');
+        const inp = el('input'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.value = s[f] || ''; inp.id = 'gymEdit'; inp.setAttribute('aria-label', lab);
+        const mid = el('div'); mid.append(inp, el('small', null, lab));
+        const bump = d => { const v = numv(s[f]) || (f === 'r' ? numv((/×\s*(\d+)/.exec(ev.rep || '') || [])[1]) || 0 : 0); const nv = Math.max(0, Math.round((v + d * gymStep(f, v)) * 100) / 100); setVal(f, fmtN(nv)); inp.value = fmtN(nv); };
+        minus.onclick = () => bump(-1); plus.onclick = () => bump(1); inp.oninput = () => setVal(f, inp.value.trim());
+        st.append(minus, mid, plus); tiles.append(st);
+        const ok = el('button','btn ghost sm gs-more','Valider la correction'); ok.type = 'button'; ok.onclick = () => { edit = null; paint(); }; tiles.append(ok);
+      } else {
+        const t = el('button','gs-tile'); t.type = 'button'; t.append(el('b', null, s[f] ? String(s[f]) : '–'), el('small', null, lab + ' · corriger'));
+        t.setAttribute('aria-label', lab + ' ' + (s[f] || 'vide') + ', toucher pour corriger'); t.onclick = () => { edit = f; paint(); const i = $('#gymEdit'); if (i) i.select(); };
+        tiles.append(t);
+      }
+    });
+    body.append(tiles);
+    const ins = instrList(ev); if (ins){ const d = el('details','gs-ins'); d.append(el('summary', null, 'Consignes')); d.append(ins); body.append(d); }
+    const more = el('button','btn ghost sm gs-more','Tableau des séries'); more.type = 'button'; more.onclick = () => { table = true; edit = null; paint(); }; body.append(more);
+    return body;
+  }
+  function restView(){
+    const it = items[k], e = EBY[it.exId], ev = exView(e, altOf(it)), body = el('div','gr');
+    body.append(el('div','eyebrow', 'Repos'));
+    const ring = el('div','gr-ring'); ring.innerHTML = ringSVG(Math.max(0, timerLeft()) / (T.total || 1), 240, 12);
+    const c = el('div','gr-c'); c.append(el('b', null, fmtClock(timerLeft())), el('small', null, T.label)); ring.append(c); body.append(ring);
+    const row = el('div','gr-row');
+    const add = el('button','btn ghost big','+30 s'); add.type = 'button'; add.onclick = () => addTime(30);
+    const skip = el('button','btn ghost big','Passer'); skip.type = 'button'; skip.onclick = () => { stopTimer(); paint(); };
+    row.append(add, skip); body.append(row);
+    if (needPain(lastDone)){
+      const pi = items[lastDone], pw = el('div','gr-pain');
+      pw.append(el('div','t', 'Douleur pendant : ' + exView(EBY[pi.exId], altOf(pi)).nom), el('div','m', 'Jusqu’à 3/10, c’est acceptable.'));
+      pw.append(painScale(() => pi.douleur, v => { pi.douleur = v; saveSessionSoon(); updateCounts(); }, { label:'Douleur pendant', big:true }));
+      body.append(pw);
+    }
+    const si = curSet(it), s = it.sets[si], nx = el('div','gr-next');
+    nx.append(el('div','eyebrow','Ensuite'), el('div','t', ev.nom), el('div','m', 'Série ' + (si + 1) + ' sur ' + it.sets.length + (s ? ' · ' + (setTxt(s) || 'valeurs à saisir') : '')));
+    body.append(nx);
+    const fix = el('button','btn ghost sm gs-more','Corriger avant la fin du repos'); fix.type = 'button'; fix.onclick = () => { restHidden = true; paint(); }; body.append(fix);
+    return body;
+  }
+  function paint(){
+    ov.innerHTML = '';
+    const it = items[k], e = EBY[it.exId], p = PBY[e.prog] || {};
+    const inProg = items.map((i, n) => n).filter(n => EBY[items[n].exId].prog === e.prog);
+    lsSet(GYM_KEY, { date:session.date, k });
+    ov.append(header(e, p, inProg));
+    const rest = resting(); shown = rest ? 'rest' : 'set';
+    if (!rest) ov.append(nav(e));
+    const body = el('div','gym-b'); body.append(rest ? restView() : setView(it, e)); ov.append(body);
+    if (!rest){
+      const foot = el('div','gym-f');
+      const prev = el('button','btn ghost big'); prev.type = 'button'; prev.innerHTML = svgI(ICON.left); prev.setAttribute('aria-label','Exercice précédent'); prev.disabled = k === 0; prev.onclick = () => go(k - 1);
+      const done = el('button','btn big gym-go'); done.type = 'button'; done.innerHTML = svgI(ICON.check);
+      done.append(it.done ? (nextTodo() < 0 ? 'Terminer' : 'Exercice suivant') : 'Série faite'); done.onclick = validate;
+      const next = el('button','btn ghost big'); next.type = 'button'; next.innerHTML = svgI(ICON.right); next.setAttribute('aria-label','Exercice suivant'); next.disabled = k === items.length - 1; next.onclick = () => go(k + 1);
+      foot.append(prev, done, next); ov.append(foot);
+    }
     ov.querySelectorAll('.gym-prog.cur, .gym-chip.cur').forEach(n => n.scrollIntoView({ block:'nearest', inline:'center' }));
   }
   function finish(){
-    ov.innerHTML = '';
+    stopTimer(); ov.innerHTML = ''; shown = 'end'; gymSync = null; lsSet(GYM_KEY, null);
     const box = el('div','gym-end');
     box.append(el('div','eyebrow','Mode salle'), el('h2', null, 'Tous les exercices sont faits'));
-    box.append(el('p', null, 'Note ton RPE et ta séance dans le bilan, puis termine-la.'));
-    const done = el('button','btn big'); done.type = 'button'; done.innerHTML = svgI(ICON.check); done.append('Terminer la séance');
+    const st = Stats.session(session); box.append(el('p', null, st.series + ' séries faites sur ' + st.total + ' exercices.'));
+    if (needPain(lastDone)){ const pi = items[lastDone], pw = el('div','gr-pain');
+      pw.append(el('div','t', 'Douleur pendant : ' + exView(EBY[pi.exId], altOf(pi)).nom));
+      pw.append(painScale(() => pi.douleur, v => { pi.douleur = v; saveSessionSoon(); }, { label:'Douleur pendant', big:true })); box.append(pw); }
+    const done = el('button','btn big gym-go'); done.type = 'button'; done.innerHTML = svgI(ICON.check); done.append('Terminer la séance');
     done.onclick = () => { session.done = true; flushSave(); commitSession(session); close(); if (typeof ghCfg === 'function' && ghCfg()) ghPush(); else toast('Séance enregistrée dans l’historique'); };
-    const back = el('button','btn ghost big','Revoir un exercice'); back.type = 'button'; back.onclick = () => paint();
+    const back = el('button','btn ghost big','Revoir un exercice'); back.type = 'button'; back.onclick = () => { gymSync = () => { if (open && shown !== (resting() ? 'rest' : 'set')) paint(); }; paint(); };
     const quit = el('button','btn ghost big','Revenir à la séance'); quit.type = 'button'; quit.onclick = close;
     box.append(done, back, quit); ov.append(box);
   }
-  // Glisser le doigt à gauche / à droite pour changer d'exercice, depuis n'importe où sur la carte (cases comprises) :
-  // la carte suit le doigt, et un geste net de 50 px suffit. Les rangées d'onglets et de puces défilent sans changer d'exercice.
-  // Le défilement vertical reste au navigateur (touch-action: pan-y dans le CSS).
+  // Glisser le doigt à gauche / à droite pour changer d'exercice (écran de série seulement).
   let sx = null, sy = 0, card = null, horiz = false;
   ov.addEventListener('touchstart', ev => { const t = ev.touches[0];
-    if (ev.touches.length > 1 || ev.target.closest('.gym-chips,.gym-progs,.gym-f')){ sx = null; return; }
+    if (ev.touches.length > 1 || shown !== 'set' || ev.target.closest('.gym-chips,.gym-progs,.gym-f,.gs-step,input')){ sx = null; return; }
     sx = t.clientX; sy = t.clientY; horiz = false; card = ov.querySelector('.gym-b'); }, { passive:true });
   ov.addEventListener('touchmove', ev => { if (sx == null || !card) return; const t = ev.touches[0], dx = t.clientX - sx, dy = t.clientY - sy;
     if (!horiz && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) horiz = true;
@@ -815,8 +933,10 @@ function openGym(start){
     if (card){ card.style.transition = 'transform .2s ease, opacity .2s ease'; card.style.transform = ''; card.style.opacity = ''; } }, { passive:true });
   history.pushState({ gym:1 }, '');
   window.addEventListener('popstate', onPop);
+  restHidden = !(T.running && T.gym);
   paint();
   document.body.classList.add('gyming'); document.body.append(ov);
+  keepAwake(true);   // écran allumé pendant toute la séance en salle
 }
 /* `refresh` : comment réafficher après un changement de variante (la séance par défaut, l'écran du mode salle sinon). */
 function exBlock(it, e, idx, refresh){
@@ -858,7 +978,7 @@ function exBlock(it, e, idx, refresh){
   const ins = instrList(ev); if (ins) left.append(ins);
   const tick = el('button','tick'); tick.type = 'button'; tick.innerHTML = svgI(ICON.check);
   tick.setAttribute('aria-pressed', String(!!it.done)); tick.setAttribute('aria-label', 'Marquer fait : ' + e.nom); tick.title = 'Fait';
-  tick.onclick = () => { it.done = !it.done; tick.setAttribute('aria-pressed', String(it.done)); box.classList.toggle('is-done', it.done); saveSessionSoon(); updateCounts();
+  tick.onclick = () => { it.done = !it.done; if (!it.done) it.sets.forEach(x => { delete x.ok; }); tick.setAttribute('aria-pressed', String(it.done)); box.classList.toggle('is-done', it.done); saveSessionSoon(); updateCounts();
     if (it.done && settings.autoRest) startTimer(restOf(e), e.nom); };
   h.append(th, left, tick); box.append(h);
 
@@ -1214,7 +1334,7 @@ const nSeries = s => Stats.session(s).series;
 /* Séances passées commencées (au moins un exercice coché) mais jamais clôturées avec « Terminer la séance ».
    Elles n'apparaissent ni dans l'historique ni dans les records : on les liste, et on peut toutes les clôturer d'un coup. */
 const pendingSessions = () => { const today = iso(new Date());
-  return sessions.filter(s => s && !s.done && s.date < today && Array.isArray(s.items) && s.items.some(i => i.done)).sort((a, b) => a.date < b.date ? 1 : -1); };
+  return sessions.filter(s => s && !s.done && s.date < today && Array.isArray(s.items) && s.items.some(i => i.done || (i.sets || []).some(x => x && x.ok))).sort((a, b) => a.date < b.date ? 1 : -1); };
 function pendingCard(r){
   const list = pendingSessions(); if (!list.length) return;
   const c = el('div','card'); c.style.cssText = 'margin-bottom:14px;padding:14px 16px';

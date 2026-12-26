@@ -20,6 +20,8 @@ async function boot(){
   if (session && session.id === 's_' + iso(viewDate)) session = null;
   loadSession();
   RENDER[tab]();
+  // Le mode salle était ouvert avant un rechargement (Android recharge parfois l'app) : on le rouvre au même exercice.
+  const g = lsGet('pds_gym'); if (g && session && session.date === g.date && !session.done) openGym(g.k);
   ghPull(true);
   document.addEventListener('visibilitychange', async () => {
     if (document.hidden){ flushSave(); return; }

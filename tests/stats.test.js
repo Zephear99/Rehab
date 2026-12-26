@@ -47,6 +47,7 @@ const TODAY = '2026-12-23';   // mercredi, semaine 52
 
 const tests = {
   'séries d’une séance : coché avec valeurs, coché sans valeurs, non coché': () => [S.session(H[0], ctx).series, 7],
+  'mode salle : séries validées une à une, exercice non terminé': () => [S.setsDone({ exId:'ext', done:false, sets:[{ r:'8', c:'30', ok:true }, { r:'8', c:'30', ok:true }, { r:'8', c:'30' }, { r:'8', c:'30' }] }, ctx), 2],
   'variante : séries comptées sur la variante faite': () => [S.session(H[1], ctx).series, 6],
   'prescription sans « × » : 1 série': () => [S.session(H[2], ctx).series, 5],
   'séance non terminée exclue des fenêtres': () => [S.lastDays(H, TODAY, 7).map(s => s.date).join(','), '2026-12-21,2026-12-23'],
