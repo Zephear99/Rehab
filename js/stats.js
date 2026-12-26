@@ -64,12 +64,12 @@ const Stats = (() => {
     return out;
   }
 
-  /* Séries par muscle sur une liste de séances : total, et réparti par catégorie de programme. */
+  /* Séries par muscle sur une liste de séances : total, réparti par catégorie de programme (byCat) et par exercice (ex, clé d'historique). */
   function muscles(list, ctx = appCtx()){
     const out = {};
     finished(list).forEach(s => known(s, ctx).forEach(it => { const n = setsDone(it, ctx); if (!n) return;
       const e0 = ctx.ex(it.exId), e = ctx.view(e0, ctx.alt(it)), m = ctx.mus(e) || { p:[], s:[] }, c = ctx.cat(e0) || 'Autre';
-      const add = (k, v) => { const o = out[k] = out[k] || { total:0, byCat:{} }; o.total += v; o.byCat[c] = (o.byCat[c] || 0) + v; };
+      const x = ctx.key(it), add = (k, v) => { const o = out[k] = out[k] || { total:0, byCat:{}, ex:{} }; o.total += v; o.byCat[c] = (o.byCat[c] || 0) + v; o.ex[x] = (o.ex[x] || 0) + v; };
       (m.p || []).forEach(k => add(k, n)); (m.s || []).forEach(k => add(k, n / 2)); }));
     return out;
   }

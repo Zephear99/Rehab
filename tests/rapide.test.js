@@ -39,16 +39,16 @@ const tests = {
     const p = await open(b); return p.evaluate(H + `
       const s = newSession(__day(2), [{ prog:'musc-pec-stat', sem:null }]); s.done = true;
       const it = s.items.find(i => i.exId === 'x230'); it.done = true; it.sets = it.sets.map(() => ({ r:'', c:'', t:'' })); commitSession(s);
-      renderHist(); const chips = [...document.querySelectorAll('#p-hist .lg-l .chip')].map(c => c.textContent);
-      const chest = chips.find(t => t.startsWith(musLabel('chest'))) || 'absent';
-      [nSeries(s) === 3 && chest === musLabel('chest') + ' · 3', 'séance ' + nSeries(s) + ' séries · muscles : ' + chest + ' (attendu 3 et 3)'];`);
+      renderHist(); const row = [...document.querySelectorAll('#p-hist .mus-row')].find(r => r.querySelector('.mus-n').textContent === musLabel('chest'));
+      const chest = row ? row.querySelector('.mus-v b').textContent : 'absent';
+      [nSeries(s) === 3 && chest === '3', 'séance ' + nSeries(s) + ' séries · muscles : ' + chest + ' (attendu 3 et 3)'];`);
   },
   'C11 · « 7 jours » couvre 7 jours, pas 8': async b => {
     const p = await open(b); return p.evaluate(H + `
       const s = newSession(__day(7), [{ prog:'musc-pec-stat', sem:null }]); s.done = true;
       s.items.forEach(i => { i.done = true; i.sets = i.sets.map(() => ({ r:'12', c:'20', t:'' })); }); commitSession(s);
-      renderHist(); const n = document.querySelectorAll('#p-hist .lg-l .chip').length;
-      [n === 0, n ? 'séance d’il y a 7 jours comptée (' + n + ' muscles)' : 'séance d’il y a 7 jours exclue'];`);
+      renderHist(); const v = [...document.querySelectorAll('#p-hist .mus-row .mus-v b')].map(b => b.textContent);
+      [v.length > 0 && v.every(x => x === '0'), 'valeurs des 7 derniers jours : ' + (v.join(', ') || 'aucune ligne') + ' (attendu 0, la séance passe dans « 7 jours d’avant »)'];`);
   },
   'C1 · un exercice non coché ne sert pas de « dernière fois »': async b => {
     const p = await open(b); return p.evaluate(H + `

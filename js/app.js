@@ -1099,6 +1099,55 @@ const NS = 'http://www.w3.org/2000/svg';
 function svgEl(t, a){ const n = document.createElementNS(NS, t); for (const k in a) n.setAttribute(k, a[k]); return n; }
 /* Sur téléphone, un repère plus étroit garde des libellés lisibles. */
 const chartW = () => window.innerWidth < 560 ? 360 : 520;
+/* ================= muscles travaillés =================
+   Séries réellement faites (js/stats.js) sur les 7 derniers jours, comparées aux 7 jours d'avant.
+   Échelle FIXE de 0 à MUS_SCALE séries : une barre ne grandit que si le volume grandit, quel que soit l'autre muscle.
+   Repère de MUS_TARGET séries par semaine (Schoenfeld, Ogborn et Krieger, 2017, méta-analyse dose-réponse sur l'hypertrophie),
+   jamais affiché sur les zones en rééducation : les muscles principaux des exercices thérapeutiques, où c'est le plan qui décide. */
+const MUS_SCALE = 24, MUS_TARGET = 10, MUS_CATS = ['Rééducation', 'Mobilité', 'Musculation', 'Proprioception'];
+let musOpen = null;
+const rehabZones = () => new Set(EXOS.filter(e => (PBY[e.prog] || {}).cat === 'Rééducation' && e.groupe === 'Thérapeutique').flatMap(e => musOf(e).p));
+function musclesCard(today){
+  const c = chartCard('Muscles travaillés', 'Séries réellement faites ces 7 derniers jours. Muscle principal = 1 série, en soutien = ½. Touche un muscle pour voir les exercices.');
+  c.classList.add('wide');
+  const cur = Stats.muscles(Stats.lastDays(sessions, today, 7)), prev = Stats.muscles(Stats.between(sessions, Stats.addDays(today, -13), Stats.addDays(today, -7)));
+  const order = Object.keys(CAT.muscles || {}), zones = rehabZones();
+  const keys = order.filter(k => (cur[k] || prev[k])).concat(Object.keys(cur).filter(k => !order.includes(k)));
+  if (!Object.keys(cur).length && !Object.keys(prev).length) return noData(c, 'Termine une séance pour voir les muscles travaillés.');
+  const lg = el('div','mus-lg');
+  MUS_CATS.filter(k => keys.some(m => cur[m] && cur[m].byCat[k])).forEach(k => { const s = el('span'); const i = el('i'); i.style.background = `var(${CAT_VAR[k]})`; s.append(i, k); lg.append(s); });
+  const sp = el('span'); sp.append(el('i','mk-prev'), '7 jours d’avant'); lg.append(sp);
+  const st = el('span'); st.append(el('i','mk-tgt'), 'repère ' + MUS_TARGET + ' séries'); lg.append(st);
+  c.append(lg);
+  const list = el('div','mus-list');
+  const pct = v => Math.min(v, MUS_SCALE) / MUS_SCALE * 100, r1 = v => fmtN(Math.round(v * 10) / 10);
+  keys.forEach(k => {
+    const o = cur[k] || { total:0, byCat:{}, ex:{} }, p = prev[k] ? prev[k].total : 0, zone = zones.has(k), d = Math.round((o.total - p) * 10) / 10;
+    const row = el('button','mus-row'); row.type = 'button'; row.setAttribute('aria-expanded', String(musOpen === k));
+    const tr = el('span','mus-tr');
+    MUS_CATS.concat(Object.keys(o.byCat).filter(x => !MUS_CATS.includes(x))).forEach(cat => { const v = o.byCat[cat]; if (!v) return; const i = el('i'); i.style.width = pct(v) + '%'; i.style.background = `var(${CAT_VAR[cat] || '--ink-3'})`; tr.append(i); });
+    if (p){ const m = el('span','mk-prev'); m.style.left = pct(p) + '%'; tr.append(m); }
+    if (!zone){ const t = el('span','mk-tgt'); t.style.left = pct(MUS_TARGET) + '%'; tr.append(t); }
+    const val = el('span','mus-v'); val.append(el('b', null, r1(o.total)));
+    if (p || o.total) val.append(el('small', null, d > 0 ? '+' + r1(d) : d < 0 ? '−' + r1(-d) : '='));
+    row.append(el('span','mus-n', musLabel(k)), tr, val);
+    row.onclick = () => { musOpen = musOpen === k ? null : k; renderHist(); };
+    list.append(row);
+    if (musOpen === k){
+      const det = el('div','mus-det');
+      const ex = Object.entries(o.ex).sort((a, b) => b[1] - a[1]);
+      if (!ex.length) det.append(el('div', null, 'Rien ces 7 derniers jours (' + r1(p) + ' les 7 jours d’avant).'));
+      ex.forEach(([key, v]) => { const [id, a] = key.split('#'), e = EBY[id]; const line = el('div'); line.append(el('span', null, e ? exView(e, a != null ? +a : null).nom : id), el('b', null, r1(v) + (v > 1 ? ' séries' : ' série'))); det.append(line); });
+      if (zone) det.append(el('p', null, 'Zone en rééducation : pas de repère de volume, c’est ton plan qui le fixe.'));
+      list.append(det);
+    }
+  });
+  c.append(list);
+  const scale = el('div','mus-scale'), ax = el('div'); ax.append(el('span', null, '0'), el('span', null, String(MUS_SCALE / 2)), el('span', null, String(MUS_SCALE))); scale.append(ax); c.append(scale);
+  const rest = order.filter(k => !keys.includes(k));
+  if (rest.length) c.append(el('p','mus-rest', 'Pas travaillés sur 14 jours : ' + rest.map(musLabel).join(', ') + '.'));
+  return c;
+}
 function chartCard(title, cap){ const c = el('div','card chart'); c.append(el('h3', null, title), el('div','cap', cap)); return c; }
 function noData(c, txt){ const e = el('div','empty'); e.style.padding = '26px 8px'; e.append(document.createTextNode(txt || 'Les données apparaîtront après ta première séance terminée.')); c.append(e); return c; }
 /* Maximum d'axe divisible en 4 graduations rondes (1, 2, 5 × 10^n). */
@@ -1214,6 +1263,7 @@ function renderHist(){
   r.append(st);
 
   const ch = el('div','charts');
+  ch.append(musclesCard(today));
   const weeks = Stats.weekly(sessions, today, 10).map(w => ({ l:w.week.replace('-',' '), s:'S' + w.week.slice(-2), v:w.sessions, sets:w.series }));
   const c1 = chartCard('Séances par semaine', 'Régularité sur les 10 dernières semaines.'); done.length ? barChart(c1, weeks, { min:3, unit:' séance(s)' }) : noData(c1); ch.append(c1);
   const c2 = chartCard('Volume hebdomadaire', 'Séries renseignées par semaine.'); done.length ? barChart(c2, weeks.map(w => ({ l:w.l, s:w.s, v:w.sets })), { min:10, unit:' séries' }) : noData(c2); ch.append(c2);
@@ -1244,15 +1294,6 @@ function renderHist(){
   } else noData(c4, 'Renseigne une charge, une tenue ou des répétitions sur au moins deux séances terminées pour voir leur progression.');
   ch.append(c4);
 
-  const c7 = chartCard('Muscles travaillés · 7 jours', 'Séries renseignées par muscle : principal = 1, en soutien = ½. Plus la couleur est soutenue, plus le muscle a travaillé.');
-  const W = Object.fromEntries(Object.entries(Stats.muscles(last7)).map(([k, v]) => [k, v.total]));
-  const wmax = Math.max(0, ...Object.values(W));
-  if (wmax){ const nw = {}; for (const k in W) nw[k] = W[k] / wmax;
-    const fig = el('div','mc-fig'); fig.style.maxWidth = '340px'; fig.innerHTML = bodyMap([], [], { weights:nw, aria:'Fréquence de travail par muscle sur 7 jours' }); c7.append(fig);
-    const top = Object.entries(W).sort((a, b) => b[1] - a[1]).slice(0, 6); const l = el('div','lg-l'); l.style.marginTop = '10px';
-    top.forEach(([k, v]) => l.append(el('span','chip', musLabel(k) + ' · ' + fmtN(Math.round(v * 10) / 10)))); c7.append(l);
-  } else noData(c7, 'Termine une séance pour voir les muscles travaillés cette semaine.');
-  ch.append(c7);
   const c5 = chartCard('Calendrier', 'Les 12 dernières semaines, une colonne par semaine.');
   const hw = el('div','heatw'); const lab = el('div','heat-l'); ['Lun','','Mer','','Ven','','Dim'].forEach(x => lab.append(el('span', null, x))); hw.append(lab);
   const heat = el('div','heat'); const doneD = new Set(done.map(s => s.date)), startD = new Set(sessions.filter(s => !s.done && s.items.some(i => i.done || i.sets.some(hasVal))).map(s => s.date));

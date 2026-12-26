@@ -56,6 +56,8 @@ const tests = {
     // quads 4+4=8 ; adductors 3 ; abs 1,5 ; chest 3 (variante B, sans triceps) ; lats 3 ; biceps 1,5 ; hipflex 1 (21/12 seulement)
     return [JSON.stringify([m.quads.total, m.adductors.total, m.abs.total, m.chest.total, m.triceps, m.lats.total, m.biceps.total, m.hipflex.total, m.hipflex.byCat]),
       JSON.stringify([8, 3, 1.5, 3, undefined, 3, 1.5, 1, { 'Mobilité':1 }])]; },
+  'muscles : détail par exercice, variante comprise': () => { const m = S.muscles(H, ctx);
+    return [JSON.stringify([m.quads.ex, m.chest.ex, m.abs.ex]), JSON.stringify([{ ext:8 }, { 'dev#1':3 }, { cop:1.5 }])]; },
   'progression de charge, assistance = plus faible': () => { const p = S.progression(H, 'c', ctx);
     return [JSON.stringify([p.ext, p.trac, p['dev#1']]), JSON.stringify([[{ date:'2026-12-14', v:30 }, { date:'2026-12-21', v:32.5 }], [{ date:'2026-12-16', v:27.5 }], [{ date:'2026-12-16', v:12 }]])]; },
   'douleur à 24 h : moyenne, max, nombre ≥ 4': () => { const p = S.pain24(H); return [JSON.stringify([p.n, p.avg, p.max, p.high]), JSON.stringify([3, 10 / 3, 5, 1])]; },
