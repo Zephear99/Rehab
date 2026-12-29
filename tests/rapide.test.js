@@ -76,6 +76,19 @@ const tests = {
       const next = newSession(new Date(), [{ prog:'musc-pec-stat', sem:null }]).items.find(i => i.exId === 'x229').alt;
       [seq.join('') === 'ABA' && next === 1, 'rééducation ' + seq.join(',') + ' · musculation ' + ALT_LETTERS[next]];`);
   },
+  'C12 · variante retirée masquée, remplaçante comptée comme jour A, historique intact': async b => {
+    const p = await open(b); return p.evaluate(H + `
+      const old = newSession(__day(12), [{ prog:'reeduc-e2', sem:null }]); const o = old.items.find(i => i.exId === 'x217'); o.alt = 2; o.done = true; old.done = true; commitSession(old);
+      const a = newSession(__day(9), [{ prog:'reeduc-e2', sem:null }]); const ai = a.items.find(i => i.exId === 'x217'); ai.alt = 3; ai.done = true; a.done = true; commitSession(a);
+      const after3 = newSession(__day(6), [{ prog:'reeduc-e2', sem:null }]).items.find(i => i.exId === 'x217').alt;
+      const bS = newSession(__day(6), [{ prog:'reeduc-e2', sem:null }]); bS.items.find(i => i.exId === 'x217').alt = 1; bS.items.find(i => i.exId === 'x217').done = true; bS.done = true; commitSession(bS);
+      const afterB = newSession(__day(2), [{ prog:'reeduc-e2', sem:null }]).items.find(i => i.exId === 'x217').alt;
+      viewDate = new Date(); session = newSession(new Date(), [{ prog:'reeduc-e2', sem:null }]); renderSess();
+      const labels = [...document.querySelectorAll('#p-sess .altpick button')].map(x => x.textContent).filter(x => /test|Planche|Rotation/.test(x));
+      const oldName = exView(EBY.x217, 2).nom;
+      [after3 === 1 && afterB === 3 && !labels.some(l => /retirée/.test(l)) && labels.some(l => /Remplaçante/.test(l)) && oldName === 'Variante retirée test',
+       'après la remplaçante : ' + ALT_LETTERS[after3] + ' (attendu B) · après B : ' + ALT_LETTERS[afterB] + ' (attendu D, dernière variante du jour A) · choix : ' + labels.join(' | ') + ' · ancienne séance : ' + oldName];`);
+  },
   'C6 · en mode salle, le minuteur ne recouvre jamais l’échelle de douleur': async b => {
     const p = await open(b);
     await p.evaluate(`viewDate = new Date(); session = newSession(new Date(), [{ prog:'musc-pec-stat', sem:null }]); session.items.forEach(i => i.sets.forEach(s => { s.r = '10'; s.c = '20'; })); renderSess();`);

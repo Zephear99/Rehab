@@ -12,7 +12,9 @@ const sharedHist = id => EXOS.some(e => e.id !== id && HKEY(e.id) === HKEY(id));
 /* Exercices à variantes : on note laquelle a été faite (it.alt = 0 pour A, 1 pour B, 2 pour C…),
    et l'historique est suivi séparément pour chacune. Les séances d'avant ce choix (alt absent) ne comptent pour aucune.
    Deux sources, cumulables : le nom (« A   /   (B) B   /   (C) C », prescriptions séparées par « · » dans `rep`)
-   et `variante` / `variantes` dans le catalogue, avec leurs propres consignes et muscles. */
+   et `variante` / `variantes` dans le catalogue, avec leurs propres consignes et muscles.
+   Une variante du catalogue peut porter `retire: true` : elle n'est plus proposée, mais garde sa place (sa lettre)
+   pour que l'historique reste juste ; et `pour: n` : elle remplace la variante n (le leg press fait office de A). */
 const ALT_LETTERS = 'ABCDEF';
 function variantsOf(e){
   if (!e) return null;
@@ -25,7 +27,7 @@ function variantsOf(e){
   const extra = e.variantes || (e.variante ? [e.variante] : []);
   if (extra.length){
     list = list || [{ nom:e.nom, presc:prescOf(e) }];
-    extra.forEach(v => list.push({ nom:v.nom, presc:v.rep || prescOf(e), desc:v.desc, mus:v.mus, cible:v.cible }));
+    extra.forEach(v => list.push({ nom:v.nom, presc:v.rep || prescOf(e), desc:v.desc, mus:v.mus, cible:v.cible, retire:!!v.retire, pour:Number.isInteger(v.pour) ? v.pour : null }));
   }
   return list;
 }
@@ -268,8 +270,13 @@ function defaultAlt(e, dateStr){
   const past = sessions.filter(s => s && s.date < dateStr && Array.isArray(s.items)).sort((a, b) => a.date < b.date ? 1 : -1);
   // Rééducation : le plan alterne la variante A et la variante B d'une séance à l'autre (items « alternance A/B »).
   const alternate = (PBY[e.prog] || {}).cat === 'Rééducation' && /altern/i.test(e.groupe || '');
-  for (const s of past){ const it = s.items.find(i => sameEx(i.exId, e.id) && altOf(i) != null); if (it) return alternate ? (altOf(it) === 0 ? 1 : 0) : altOf(it); }
-  return 0;
+  const va = variantsOf(e) || [], ok = a => va[a] && !va[a].retire, base = a => va[a] && va[a].pour != null ? va[a].pour : a;
+  const done = past.map(s => s.items.find(i => sameEx(i.exId, e.id) && altOf(i) != null)).filter(Boolean).map(altOf);
+  if (!done.length) return 0;
+  if (!alternate) return ok(done[0]) ? done[0] : 0;
+  // Jour A ou B selon la dernière fois ; parmi les variantes de ce jour (A et ce qui la remplace), la dernière faite.
+  const day = base(done[0]) === 0 ? 1 : 0, mine = done.find(a => ok(a) && base(a) === day);
+  return mine != null ? mine : day;
 }
 function setsFrom(prev, n){
   return Array.from({ length: prev ? Math.max(1, prev.sets.length) : n }, (_, i) => {
@@ -828,7 +835,7 @@ function openGym(start){
     if (isRecord(it, e, session.date)){ const pr = el('span','chip pr'); pr.innerHTML = svgI(ICON.star); pr.append('Record'); meta.append(pr); }
     body.append(meta);
     if (va){ const sg = el('div','seg altpick'); sg.setAttribute('role','group'); sg.setAttribute('aria-label','Variante faite');
-      va.forEach((x, n) => { const b = el('button', null, ALT_LETTERS[n] + ' · ' + x.nom); b.type = 'button'; b.setAttribute('aria-pressed', String(altOf(it) === n));
+      va.forEach((x, n) => { if (x.retire && altOf(it) !== n) return; const b = el('button', null, ALT_LETTERS[n] + ' · ' + x.nom); b.type = 'button'; b.setAttribute('aria-pressed', String(altOf(it) === n));
         b.onclick = () => { if (altOf(it) === n) return; it.alt = n;
           if (!it.sets.some(s => s.ok) && (it.from || !it.sets.some(hasVal))){ const prev = lastValuesFor(e.id, session.date, n); it.sets = setsFrom(prev, nSets({ rep:x.presc })); it.from = prev ? prev.date : null; }
           saveSessionSoon(); paint(); };
@@ -963,7 +970,7 @@ function exBlock(it, e, idx, refresh){
   if (va){
     // Choix de la variante réellement faite : reprend les valeurs de la dernière séance de CETTE variante.
     const sg = el('div','seg altpick'); sg.setAttribute('role','group'); sg.setAttribute('aria-label','Variante faite');
-    va.forEach((x, k) => { const b = el('button', null, ALT_LETTERS[k] + ' · ' + x.nom); b.type = 'button'; b.setAttribute('aria-pressed', String(cur === k));
+    va.forEach((x, k) => { if (x.retire && cur !== k) return; const b = el('button', null, ALT_LETTERS[k] + ' · ' + x.nom); b.type = 'button'; b.setAttribute('aria-pressed', String(cur === k));
       b.onclick = () => {
         if (cur === k) return;
         it.alt = k;

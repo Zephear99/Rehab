@@ -154,7 +154,19 @@
     "s": [
      "abs"
     ]
-   }
+   },
+   "variantes": [
+    {
+     "nom": "Variante retirée test",
+     "rep": "3 × 10",
+     "retire": true
+    },
+    {
+     "nom": "Remplaçante de A test",
+     "rep": "3 × 10",
+     "pour": 0
+    }
+   ]
   },
   {
    "id": "x229",
